@@ -32,6 +32,7 @@ export interface ChatMessage {
 }
 
 export type AiPretextScenario =
+  | 'ideas_refine'
   | 'campus_search'
   | 'campus_write'
   | 'campus_summary'

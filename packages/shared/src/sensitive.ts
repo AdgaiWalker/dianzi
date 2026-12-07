@@ -38,14 +38,27 @@ const ABUSE: string[] = [
 ];
 
 /** 合并后的完整词库 */
-const ALL_SENSITIVE_WORDS: string[] = [
+const ALL_SENSITIVE_WORDS: readonly string[] = [
   ...POLITICAL,
   ...PORNOGRAPHIC,
   ...VIOLENCE,
   ...GAMBLING,
   ...CONTRABAND,
   ...ABUSE,
-];
+].filter(Boolean);
+
+const LOWERED_SENSITIVE_WORDS: ReadonlyArray<{ word: string; lower: string }> =
+  ALL_SENSITIVE_WORDS.map((word) => ({ word, lower: word.toLowerCase() }));
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 预编译单次扫描正则，99%+ 正常文本走 C++ 引擎零分配 O(n) 快速返回 */
+const FAST_SENSITIVE_REGEX: RegExp | null =
+  ALL_SENSITIVE_WORDS.length > 0
+    ? new RegExp(ALL_SENSITIVE_WORDS.map(escapeRegExp).join('|'), 'i')
+    : null;
 
 /** 敏感词匹配结果 */
 export interface SensitiveCheckResult {
@@ -59,12 +72,17 @@ export interface SensitiveCheckResult {
  * @returns 命中结果，包含命中的敏感词列表
  */
 export const checkSensitiveWords = (text: string): SensitiveCheckResult => {
+  if (!text || !FAST_SENSITIVE_REGEX || !FAST_SENSITIVE_REGEX.test(text)) {
+    return { hit: false, words: [] };
+  }
+
   const lower = text.toLowerCase();
   const words: string[] = [];
 
-  for (const word of ALL_SENSITIVE_WORDS) {
-    if (word && lower.includes(word.toLowerCase())) {
-      words.push(word);
+  for (let i = 0; i < LOWERED_SENSITIVE_WORDS.length; i++) {
+    const entry = LOWERED_SENSITIVE_WORDS[i];
+    if (lower.includes(entry.lower)) {
+      words.push(entry.word);
     }
   }
 

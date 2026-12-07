@@ -1,5 +1,6 @@
 import {
   getCategoryBySlug,
+  paginateItems,
   type ArticleDetail,
   type ArticleSummary,
   type ChangeFeedback,
@@ -1441,56 +1442,53 @@ export async function refreshSearchDocumentsInDb() {
 export async function listFeedFromDb(page: number, pageSize: number) {
   if (!db) return null;
 
-  const normalizedPage = Math.max(1, page);
-  const normalizedPageSize = Math.min(Math.max(1, pageSize), 20);
-
-  const articleRows = await db
-    .select({
-      id: articles.id,
-      slug: articles.slug,
-      kbSlug: knowledgeBases.slug,
-      title: articles.title,
-      content: articles.content,
-      actorName: users.nickname,
-      helpfulCount: articles.helpfulCount,
-      createdAt: articles.updatedAt,
-    })
-    .from(articles)
-    .innerJoin(knowledgeBases, eq(articles.kbId, knowledgeBases.id))
-    .innerJoin(users, eq(articles.authorId, users.id))
-    .orderBy(desc(articles.updatedAt))
-    .limit(30);
-
-  const postRows = await db
-    .select({
-      id: posts.id,
-      kbSlug: knowledgeBases.slug,
-      content: posts.content,
-      actorName: users.nickname,
-      helpfulCount: posts.favoriteCount,
-      createdAt: posts.createdAt,
-    })
-    .from(posts)
-    .leftJoin(knowledgeBases, eq(posts.kbId, knowledgeBases.id))
-    .innerJoin(users, eq(posts.authorId, users.id))
-    .orderBy(desc(posts.createdAt))
-    .limit(30);
-
-  const changedRows = await db
-    .select({
-      id: feedbacks.id,
-      articleSlug: articles.slug,
-      title: articles.title,
-      note: feedbacks.changedNote,
-      actorName: users.nickname,
-      createdAt: feedbacks.createdAt,
-    })
-    .from(feedbacks)
-    .innerJoin(articles, eq(feedbacks.targetId, articles.id))
-    .innerJoin(users, eq(feedbacks.userId, users.id))
-    .where(and(eq(feedbacks.targetType, "article"), eq(feedbacks.type, "changed")))
-    .orderBy(desc(feedbacks.createdAt))
-    .limit(30);
+  const [articleRows, postRows, changedRows] = await Promise.all([
+    db
+      .select({
+        id: articles.id,
+        slug: articles.slug,
+        kbSlug: knowledgeBases.slug,
+        title: articles.title,
+        content: articles.content,
+        actorName: users.nickname,
+        helpfulCount: articles.helpfulCount,
+        createdAt: articles.updatedAt,
+      })
+      .from(articles)
+      .innerJoin(knowledgeBases, eq(articles.kbId, knowledgeBases.id))
+      .innerJoin(users, eq(articles.authorId, users.id))
+      .orderBy(desc(articles.updatedAt))
+      .limit(30),
+    db
+      .select({
+        id: posts.id,
+        kbSlug: knowledgeBases.slug,
+        content: posts.content,
+        actorName: users.nickname,
+        helpfulCount: posts.favoriteCount,
+        createdAt: posts.createdAt,
+      })
+      .from(posts)
+      .leftJoin(knowledgeBases, eq(posts.kbId, knowledgeBases.id))
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .orderBy(desc(posts.createdAt))
+      .limit(30),
+    db
+      .select({
+        id: feedbacks.id,
+        articleSlug: articles.slug,
+        title: articles.title,
+        note: feedbacks.changedNote,
+        actorName: users.nickname,
+        createdAt: feedbacks.createdAt,
+      })
+      .from(feedbacks)
+      .innerJoin(articles, eq(feedbacks.targetId, articles.id))
+      .innerJoin(users, eq(feedbacks.userId, users.id))
+      .where(and(eq(feedbacks.targetType, "article"), eq(feedbacks.type, "changed")))
+      .orderBy(desc(feedbacks.createdAt))
+      .limit(30),
+  ]);
 
   const allItems: FrontlifeFeedItem[] = [
     ...articleRows.map((row) => ({
@@ -1523,14 +1521,13 @@ export async function listFeedFromDb(page: number, pageSize: number) {
       note: row.note ?? "有人反馈可能有变化",
       actorName: row.actorName,
     })),
-  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 
-  const start = (normalizedPage - 1) * normalizedPageSize;
-  const end = start + normalizedPageSize;
+  const slice = paginateItems(allItems, page, pageSize, { maxPageSize: 20 });
 
   return {
-    items: allItems.slice(start, end),
-    hasMore: end < allItems.length,
+    items: slice.items,
+    hasMore: slice.hasMore,
   };
 }
 

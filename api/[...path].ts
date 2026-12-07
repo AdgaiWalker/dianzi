@@ -1,8 +1,1 @@
-export {
-  DELETE,
-  GET,
-  OPTIONS,
-  PATCH,
-  POST,
-  PUT,
-} from "../packages/server/api";
+export { DELETE, GET, OPTIONS, PATCH, POST, PUT, default } from "./index";

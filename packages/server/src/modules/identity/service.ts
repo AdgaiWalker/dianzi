@@ -180,9 +180,6 @@ export async function createAdminInviteCode(input: CreateInviteCodeRequest, acto
     return ok(invite);
   }
 
-  if (actor.role !== "operator" && actor.role !== "admin") {
-    return err("INVITE_FORBIDDEN", "没有创建邀请码权限", 403);
-  }
   if (input.site !== "cn" && input.site !== "com") return err("VALIDATION_ERROR", "邀请码必须选择具体站点", 400);
   if (actor.role !== "admin" && actor.site !== input.site) {
     return err("SITE_FORBIDDEN", "当前登录态不能创建该站点邀请码", 403);
@@ -623,7 +620,7 @@ async function exchangeGitHubAccessToken(code: string) {
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      "User-Agent": "NorthStar-Identity",
+      "User-Agent": "Dianzi-Identity",
     },
     body: JSON.stringify({
       client_id: getGitHubClientId(),
@@ -646,7 +643,7 @@ async function readGitHubProfile(accessToken: string) {
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${accessToken}`,
-      "User-Agent": "NorthStar-Identity",
+      "User-Agent": "Dianzi-Identity",
     },
   });
   const payload = (await response.json().catch(() => null)) as {
@@ -668,7 +665,7 @@ async function readGitHubVerifiedEmail(accessToken: string) {
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${accessToken}`,
-      "User-Agent": "NorthStar-Identity",
+      "User-Agent": "Dianzi-Identity",
     },
   });
   const payload = (await response.json().catch(() => null)) as Array<{
@@ -702,8 +699,8 @@ function getGitHubCallbackUrl() {
   return process.env.GITHUB_CALLBACK_URL?.trim() || "http://localhost:4000/api/identity/oauth/github/callback";
 }
 
-function getFrontaiBaseUrl() {
-  return process.env.FRONTAI_BASE_URL?.trim() || "http://localhost:3000";
+function getAppBaseUrl() {
+  return process.env.DIANZI_APP_BASE_URL?.trim() || process.env.WEB_BASE_URL?.trim() || "http://localhost:3000";
 }
 
 function buildGitHubSuccessRedirect(session: IdentitySession) {
@@ -720,11 +717,11 @@ function buildGitHubSuccessRedirect(session: IdentitySession) {
     globalLevel: session.user.globalLevel,
     emailVerified: session.user.emailVerified ? "1" : "0",
   });
-  return `${getFrontaiBaseUrl()}/login?oauth=success#${hash.toString()}`;
+  return `${getAppBaseUrl()}/login?oauth=success#${hash.toString()}`;
 }
 
 function buildGitHubErrorRedirect(message: string) {
-  const url = new URL("/login", getFrontaiBaseUrl());
+  const url = new URL("/login", getAppBaseUrl());
   url.searchParams.set("oauth_error", message);
   return url.toString();
 }

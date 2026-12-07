@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { inviteCodes } from "../db/schema.js";
 
-const connectionString = process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/northstar";
+const connectionString = process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/dianzi";
 const code = process.env.INVITE_CODE ?? `INVITE-${Date.now()}`;
 const site = (process.env.INVITE_SITE ?? "com") as "com" | "cn";
 const maxUses = Number(process.env.INVITE_MAX_USES ?? 100);

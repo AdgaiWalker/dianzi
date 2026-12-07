@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 
 const LOCAL_MEDIA_PLACEHOLDER = "/media-placeholder.svg";
+const BLOCKED_MEDIA_RE = /picsum\.photos/i;
 
 export const chinaAccessMediaMiddleware: MiddlewareHandler = async (c, next) => {
   await next();
@@ -8,8 +9,16 @@ export const chinaAccessMediaMiddleware: MiddlewareHandler = async (c, next) => 
   const contentType = c.res.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return;
 
-  const payload = (await c.res.clone().json().catch(() => null)) as unknown;
-  if (payload === null) return;
+  // Fast path: avoid JSON.parse + deep object clone + JSON.stringify when no blocked host appears.
+  const rawText = await c.res.clone().text().catch(() => null);
+  if (rawText === null || !BLOCKED_MEDIA_RE.test(rawText)) return;
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawText);
+  } catch {
+    return;
+  }
 
   const headers = new Headers(c.res.headers);
   headers.delete("content-length");
@@ -21,7 +30,7 @@ export const chinaAccessMediaMiddleware: MiddlewareHandler = async (c, next) => 
   });
 };
 
-function sanitizeBlockedMedia(value: unknown): unknown {
+export function sanitizeBlockedMedia(value: unknown): unknown {
   if (typeof value === "string") {
     return isBlockedPlaceholderImage(value) ? LOCAL_MEDIA_PLACEHOLDER : value;
   }
@@ -31,14 +40,16 @@ function sanitizeBlockedMedia(value: unknown): unknown {
   }
 
   if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [key, sanitizeBlockedMedia(entry)]),
-    );
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      out[key] = sanitizeBlockedMedia(entry);
+    }
+    return out;
   }
 
   return value;
 }
 
-function isBlockedPlaceholderImage(value: string) {
-  return value.includes("picsum.photos") || value.includes("fastly.picsum.photos");
+export function isBlockedPlaceholderImage(value: string): boolean {
+  return BLOCKED_MEDIA_RE.test(value);
 }

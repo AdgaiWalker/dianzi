@@ -48,7 +48,7 @@ app.onError((err, c) => {
 app.get("/api/health", (c) => {
   return c.json({
     status: "ok",
-    service: "frontlife-api",
+    service: "dianzi-api",
     timestamp: new Date().toISOString(),
   });
 });

@@ -1,4 +1,10 @@
-import { checkSensitiveWords, type ChatCompletionRequest, type ChatCompletionResponse, type ChatMessage } from "@dianzi/shared";
+import {
+  checkSensitiveWords,
+  getErrorMessage,
+  type ChatCompletionRequest,
+  type ChatCompletionResponse,
+  type ChatMessage,
+} from "@dianzi/shared";
 import type { AuthTokenPayload } from "../../lib/auth";
 import { consumeQuota } from "../billing/repository";
 import { assertSiteReadable } from "../../db/site-aware";
@@ -6,48 +12,13 @@ import type { SiteContext } from "../platform/types";
 import { createAiCallLog, listAiCallLogs, getAiGatewayModuleStatus as repoModuleStatus } from "./repository";
 import type { AiGatewayFallbackReason } from "./types";
 import { createModerationTask } from "../moderation/repository";
-import { isAtLeastReviewer, isAtLeastEditor } from '../platform/permissions';
+import { isAtLeastReviewer } from "../platform/permissions";
 import { buildAiPretextMessages } from "./pretext";
 
 export type { ChatCompletionRequest, ChatCompletionResponse, ChatMessage };
 
 export function getAiGatewayModuleStatus() {
   return repoModuleStatus();
-}
-
-export async function generateGatewayText(input: {
-  site: "cn" | "com";
-  actor: AuthTokenPayload | null;
-  guestKey: string;
-  route: string;
-  messages: ChatMessage[];
-  fallback: string;
-  temperature?: number;
-  maxTokens?: number;
-  quotaCost?: number;
-}) {
-  const result = await callGatewayChat({
-    site: input.site,
-    actor: input.actor,
-    guestKey: input.guestKey,
-    route: input.route,
-    body: {
-      messages: input.messages,
-      temperature: input.temperature ?? 0.4,
-      max_tokens: input.maxTokens ?? 1000,
-    },
-    fallback: {
-      choices: [{ message: { content: input.fallback } }],
-    },
-    quotaCost: input.quotaCost ?? 1,
-  });
-
-  const text = result.response.choices?.[0]?.message?.content?.trim();
-  return {
-    text: text || input.fallback,
-    mode: result.mode,
-    fallbackReason: result.fallbackReason,
-  };
 }
 
 export async function callGatewayChat(input: {
@@ -61,6 +32,7 @@ export async function callGatewayChat(input: {
 }) {
   const start = Date.now();
   const quotaCost = input.quotaCost ?? 1;
+  const resolvedModel = input.body.model?.trim() || process.env.AI_MODEL?.trim() || "glm-4-flash";
   const messages = buildAiPretextMessages({
     site: input.site,
     route: input.route,
@@ -75,6 +47,7 @@ export async function callGatewayChat(input: {
     return {
       mode: "demo" as const,
       fallbackReason: "sensitive_blocked" as const,
+      model: "demo-fallback",
       response: input.fallback,
     };
   }
@@ -84,6 +57,7 @@ export async function callGatewayChat(input: {
     return {
       mode: "demo" as const,
       fallbackReason: "missing_key" as const,
+      model: "demo-fallback",
       response: input.fallback,
     };
   }
@@ -94,6 +68,7 @@ export async function callGatewayChat(input: {
     return {
       mode: "demo" as const,
       fallbackReason: "quota_exhausted" as const,
+      model: "demo-fallback",
       response: input.fallback,
     };
   }
@@ -104,43 +79,65 @@ export async function callGatewayChat(input: {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.AI_API_KEY}`,
+        Authorization: `Bearer ${process.env.AI_API_KEY?.trim()}`,
       },
       body: JSON.stringify({
         ...gatewayBody,
         messages,
-        model: gatewayBody.model || process.env.AI_MODEL || "glm-4-flash",
+        model: resolvedModel,
         stream: false,
       }),
     });
 
     if (!response.ok) {
       await logGatewayCall(input, "demo", "network_error", start);
-      return { mode: "demo" as const, fallbackReason: "network_error" as const, response: input.fallback };
+      return {
+        mode: "demo" as const,
+        fallbackReason: "network_error" as const,
+        model: "demo-fallback",
+        response: input.fallback,
+      };
     }
 
     const data = (await response.json()) as ChatCompletionResponse;
     const outputText = extractOutputText(data);
     if (!outputText) {
       await logGatewayCall(input, "demo", "empty_result", start);
-      return { mode: "demo" as const, fallbackReason: "empty_result" as const, response: input.fallback };
+      return {
+        mode: "demo" as const,
+        fallbackReason: "empty_result" as const,
+        model: "demo-fallback",
+        response: input.fallback,
+      };
     }
 
     if (checkSensitiveWords(outputText).hit) {
       await logGatewayCall(input, "demo", "sensitive_output", start);
-      return { mode: "demo" as const, fallbackReason: "sensitive_output" as const, response: input.fallback };
+      return {
+        mode: "demo" as const,
+        fallbackReason: "sensitive_output" as const,
+        model: "demo-fallback",
+        response: input.fallback,
+      };
     }
 
     const usage = data.usage;
-    const tokens = usage ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens } : undefined;
+    const tokens = usage
+      ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens }
+      : undefined;
     await logGatewayCall(input, "ai", "", start, tokens);
 
     maybeSampleForModeration(input, outputText);
 
-    return { mode: "ai" as const, fallbackReason: "" as const, response: data };
+    return { mode: "ai" as const, fallbackReason: "" as const, model: resolvedModel, response: data };
   } catch {
     await logGatewayCall(input, "demo", "network_error", start);
-    return { mode: "demo" as const, fallbackReason: "network_error" as const, response: input.fallback };
+    return {
+      mode: "demo" as const,
+      fallbackReason: "network_error" as const,
+      model: "demo-fallback",
+      response: input.fallback,
+    };
   }
 }
 
@@ -202,8 +199,8 @@ function extractOutputText(response: ChatCompletionResponse) {
   return message?.content?.trim() ?? "";
 }
 
-function hasAIConfig() {
-  return Boolean(process.env.AI_API_KEY);
+export function hasAIConfig(apiKey: string | undefined = process.env.AI_API_KEY): boolean {
+  return Boolean(apiKey?.trim());
 }
 
 function getAIBaseURL() {
@@ -237,7 +234,7 @@ function maybeSampleForModeration(
 
   const userId = input.actor ? toNumberOrNull(input.actor.sub) : null;
 
-  createModerationTask(
+  void createModerationTask(
     {
       site: input.site,
       type: "ai_output_review",
@@ -252,7 +249,9 @@ function maybeSampleForModeration(
       },
     },
     null,
-  ).catch(() => {});
+  ).catch((err) => {
+    console.error("[ai-gateway] moderation sample failed:", getErrorMessage(err, "unknown error"));
+  });
 }
 
 export class AiGatewayPermissionError extends Error {

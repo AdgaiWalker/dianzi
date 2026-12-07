@@ -84,23 +84,74 @@ function userAuthorization(site = "cn") {
 }
 
 async function countRows(table: Parameters<NonNullable<typeof db>["select"]>[0] extends never ? never : any) {
-  if (!db) return 0;
-  const result = await db.select({ count: sql<number>`count(*)::int` }).from(table);
+  if (!db) throw new Error("DATABASE_URL is required for DB integration tests");
+  const result = await db!.select({ count: sql<number>`count(*)::int` }).from(table);
   return result[0].count;
 }
 
-describe("frontlife API", () => {
-  beforeEach(async () => {
-    if (!db) return;
+describe("API stateless contract checks (no DB required)", () => {
+  it("returns health status with service dianzi-api", async () => {
+    const response = await app.request("/api/health");
+    const body = await response.json();
 
-    await db
+    expect(response.status).toBe(200);
+    expect(body.status).toBe("ok");
+    expect(body.service).toBe("dianzi-api");
+  });
+
+  it("returns platform capabilities for campus and compass", async () => {
+    const guestCampusResponse = await app.request("/api/platform/capabilities?site=campus");
+    const guestCampusBody = await guestCampusResponse.json();
+    expect(guestCampusResponse.status).toBe(200);
+    expect(guestCampusBody.data).toMatchObject({
+      site: "campus",
+      canPost: false,
+      canUseAiSearch: true,
+    });
+
+    const compassResponse = await app.request("/api/platform/capabilities?site=compass", {
+      headers: { Authorization: userAuthorization("com"), "x-pangen-site": "com" },
+    });
+    const compassBody = await compassResponse.json();
+    expect(compassResponse.status).toBe(200);
+    expect(compassBody.data).toMatchObject({
+      site: "compass",
+      canGenerateSolution: true,
+      canSaveSolution: true,
+      canExportSolution: true,
+    });
+  });
+
+  it("enforces cross-site isolation boundaries without DB", async () => {
+    const cnReviewer = `Bearer ${signToken({ sub: "1", name: "审核员", site: "cn", role: "reviewer" })}`;
+    const comRes = await app.request("/api/moderation/tasks", {
+      headers: { Authorization: cnReviewer, "x-pangen-site": "com" },
+    });
+    expect([401, 403]).toContain(comRes.status);
+
+    const comReviewer = `Bearer ${signToken({ sub: "1", name: "审核员", site: "com", role: "reviewer" })}`;
+    const cnRes = await app.request("/api/moderation/tasks", {
+      headers: { Authorization: comReviewer, "x-pangen-site": "cn" },
+    });
+    expect([401, 403]).toContain(cnRes.status);
+
+    const allRes = await app.request("/api/admin/users?site=all", {
+      headers: { Authorization: cnReviewer },
+    });
+    expect(allRes.status).toBe(403);
+  });
+});
+
+describe.skipIf(!db)("frontlife API (Postgres integration)", () => {
+  beforeEach(async () => {
+    await db!
       .delete(trustEvents)
       .where(sql`${trustEvents.userId} in (select id from users where username in ('zhang', 'editor'))`);
-    await db
+    await db!
       .delete(levelChangeLogs)
       .where(sql`${levelChangeLogs.accountId} in (select account_id from users where username in ('zhang', 'editor')) and ${levelChangeLogs.reason} = 'campus_trust_upgrade'`);
 
-    await db
+    await db!
       .update(users)
       .set({
         trustLevel: "user",
@@ -109,7 +160,7 @@ describe("frontlife API", () => {
       })
       .where(eq(users.username, "zhang"));
 
-    await db
+    await db!
       .update(users)
       .set({
         trustLevel: "author",
@@ -117,11 +168,11 @@ describe("frontlife API", () => {
         articleCount: 0,
       })
       .where(eq(users.username, "editor"));
-    await db
+    await db!
       .update(accounts)
       .set({ globalLevel: "user" })
       .where(sql`${accounts.id} in (select account_id from users where username = 'zhang')`);
-    await db
+    await db!
       .update(accounts)
       .set({ globalLevel: "author" })
       .where(sql`${accounts.id} in (select account_id from users where username = 'editor')`);
@@ -136,8 +187,6 @@ describe("frontlife API", () => {
   });
 
   it("handles identity register, email verification, password reset and invalidates old tokens", async () => {
-    if (!db) return;
-
     const username = `identity-user-${Date.now()}`;
     const email = `${username}@example.com`;
 
@@ -160,13 +209,13 @@ describe("frontlife API", () => {
     expect(registerBody.data.user.username).toBe(username);
     expect(registerBody.data.user.emailVerified).toBe(false);
 
-    const consentRows = await db
+    const consentRows = await db!
       .select()
       .from(userConsents)
       .where(eq(userConsents.userId, Number(registerBody.data.user.id)));
     expect(consentRows).toHaveLength(2);
 
-    const userRows = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    const userRows = await db!.select().from(users).where(eq(users.username, username)).limit(1);
     const verificationToken = userRows[0].emailVerificationToken;
     expect(verificationToken).toBeTruthy();
 
@@ -202,7 +251,7 @@ describe("frontlife API", () => {
     expect(resetRequestBody.data.message).toBeTruthy();
 
     // resetToken 通过带外渠道投递，测试中直接从数据库读取
-    const [userRow] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const [userRow] = await db!.select().from(users).where(eq(users.email, email)).limit(1);
     const resetToken = userRow?.passwordResetToken;
     expect(resetToken).toBeTruthy();
 
@@ -232,8 +281,6 @@ describe("frontlife API", () => {
   });
 
   it("requires com admission before creating a separated global profile on a shared account", async () => {
-    if (!db) return;
-
     const username = `unified-${Date.now()}`;
     const email = `${username}@example.com`;
 
@@ -265,13 +312,13 @@ describe("frontlife API", () => {
     expect(blockedComLoginResponse.status).toBe(403);
     expect(blockedComLoginBody.error.code).toBe("APPLICATION_REQUIRED");
 
-    const blockedCompassProfileRows = await db
+    const blockedCompassProfileRows = await db!
       .select()
       .from(compassProfiles)
       .where(eq(compassProfiles.accountId, Number(cnUser.accountId)));
     expect(blockedCompassProfileRows).toHaveLength(0);
 
-    await db.insert(applicationRequests).values({
+    await db!.insert(applicationRequests).values({
       site: "com",
       name: "已审核全球站用户",
       email,
@@ -287,7 +334,7 @@ describe("frontlife API", () => {
     });
     expect(wrongPasswordResponse.status).toBe(401);
 
-    const wrongPasswordCompassProfileRows = await db
+    const wrongPasswordCompassProfileRows = await db!
       .select()
       .from(compassProfiles)
       .where(eq(compassProfiles.accountId, Number(cnUser.accountId)));
@@ -309,14 +356,14 @@ describe("frontlife API", () => {
     expect(comUser.id).not.toBe(cnUser.id);
     expect(comUser.globalLevel).toBe(cnUser.globalLevel);
 
-    const accountRows = await db.select().from(accounts).where(eq(accounts.id, Number(cnUser.accountId))).limit(1);
+    const accountRows = await db!.select().from(accounts).where(eq(accounts.id, Number(cnUser.accountId))).limit(1);
     expect(accountRows).toHaveLength(1);
 
-    const campusProfileRows = await db
+    const campusProfileRows = await db!
       .select()
       .from(campusProfiles)
       .where(eq(campusProfiles.accountId, Number(cnUser.accountId)));
-    const compassProfileRows = await db
+    const compassProfileRows = await db!
       .select()
       .from(compassProfiles)
       .where(eq(compassProfiles.accountId, Number(cnUser.accountId)));
@@ -348,7 +395,7 @@ describe("frontlife API", () => {
     expect(resetRequestResponse.status).toBe(200);
 
     // resetToken 不再返回在 response 中，从数据库读取
-    const [sharedUserRow] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const [sharedUserRow] = await db!.select().from(users).where(eq(users.email, email)).limit(1);
     const sharedResetToken = sharedUserRow?.passwordResetToken;
     expect(sharedResetToken).toBeTruthy();
 
@@ -366,8 +413,6 @@ describe("frontlife API", () => {
   });
 
   it("allows identity registration without email", async () => {
-    if (!db) return;
-
     const username = `username-only-${Date.now()}`;
     const registerResponse = await app.request("/api/identity/register", {
       method: "POST",
@@ -385,7 +430,7 @@ describe("frontlife API", () => {
     expect(registerBody.data.user.username).toBe(username);
     expect(registerBody.data.user.email).toBe("");
 
-    const userRows = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    const userRows = await db!.select().from(users).where(eq(users.username, username)).limit(1);
     expect(userRows[0].email).toBeNull();
     expect(userRows[0].emailVerificationToken).toBeNull();
 
@@ -450,8 +495,6 @@ describe("frontlife API", () => {
   });
 
   it("serves compliance documents, exports user data and processes deletion requests", async () => {
-    if (!db) return;
-
     const username = `compliance-user-${Date.now()}`;
     const email = `${username}@example.com`;
     const registerResponse = await app.request("/api/identity/register", {
@@ -526,8 +569,6 @@ describe("frontlife API", () => {
   });
 
   it("changes deletion request status to rejected through the compliance status endpoint", async () => {
-    if (!db) return;
-
     const username = `deletion-reject-${Date.now()}`;
     const registerResponse = await app.request("/api/identity/register", {
       method: "POST",
@@ -682,8 +723,6 @@ describe("frontlife API", () => {
   });
 
   it("supports admin users, content and site config operations with audit logs", async () => {
-    if (!db) return;
-
     const username = `admin-target-${Date.now()}`;
     const registerResponse = await app.request("/api/identity/register", {
       method: "POST",
@@ -731,7 +770,7 @@ describe("frontlife API", () => {
     expect(contentResponse.status).toBe(200);
     expect(contentBody.data.items.length).toBeGreaterThan(0);
 
-    const configRows = await db.select().from(siteConfigs).where(eq(siteConfigs.site, "cn")).limit(1);
+    const configRows = await db!.select().from(siteConfigs).where(eq(siteConfigs.site, "cn")).limit(1);
     const configResponse = await app.request(`/api/admin/site-configs/${configRows[0].id}`, {
       method: "PATCH",
       headers: {
@@ -748,9 +787,7 @@ describe("frontlife API", () => {
   });
 
   it("returns campus admin article detail for reviewer roles", async () => {
-    if (!db) return;
-
-    const articleRows = await db.select().from(articles).limit(1);
+    const articleRows = await db!.select().from(articles).limit(1);
     const article = articleRows[0];
     expect(article).toBeTruthy();
 
@@ -780,8 +817,6 @@ describe("frontlife API", () => {
   });
 
   it("creates moderation tasks and writes audit logs on state changes", async () => {
-    if (!db) return;
-
     const taskBefore = await countRows(moderationTasks);
     const auditBefore = await countRows(auditLogs);
 
@@ -894,11 +929,9 @@ describe("frontlife API", () => {
   });
 
   it("syncs campus trust upgrades to the shared account level", async () => {
-    if (!db) return;
-
     const username = `trust-sync-${Date.now()}`;
     const authorization = await register(username);
-    const [registeredUser] = await db
+    const [registeredUser] = await db!
       .select({ id: users.id, accountId: users.accountId })
       .from(users)
       .where(eq(users.username, username))
@@ -918,17 +951,17 @@ describe("frontlife API", () => {
       expect(response.status).toBe(201);
     }
 
-    const [upgradedUser] = await db
+    const [upgradedUser] = await db!
       .select({ trustLevel: users.trustLevel })
       .from(users)
       .where(eq(users.id, registeredUser.id))
       .limit(1);
-    const [upgradedAccount] = await db
+    const [upgradedAccount] = await db!
       .select({ globalLevel: accounts.globalLevel })
       .from(accounts)
       .where(eq(accounts.id, Number(registeredUser.accountId)))
       .limit(1);
-    const levelLogs = await db
+    const levelLogs = await db!
       .select()
       .from(levelChangeLogs)
       .where(and(eq(levelChangeLogs.accountId, Number(registeredUser.accountId)), eq(levelChangeLogs.reason, "campus_trust_upgrade")));
@@ -957,7 +990,7 @@ describe("frontlife API", () => {
     const trustBefore = await countRows(trustEvents);
     const changedNotificationBefore = db
       ? (
-          await db
+          await db!
             .select({ count: sql<number>`count(*)::int` })
             .from(notifications)
             .where(eq(notifications.title, "有人反馈内容有变化"))
@@ -996,13 +1029,13 @@ describe("frontlife API", () => {
     expect(await countRows(feedbacks)).toBe(feedbackBefore + 2);
     expect(await countRows(moderationTasks)).toBe(moderationBefore + 1);
     if (db) {
-      const changedNotifications = await db
+      const changedNotifications = await db!
         .select({ count: sql<number>`count(*)::int` })
         .from(notifications)
         .where(eq(notifications.title, "有人反馈内容有变化"));
       expect(changedNotifications[0].count).toBe(changedNotificationBefore);
 
-      const [changedTask] = await db
+      const [changedTask] = await db!
         .select({ id: moderationTasks.id })
         .from(moderationTasks)
         .where(eq(moderationTasks.type, "changed_feedback"))
@@ -1070,7 +1103,7 @@ describe("frontlife API", () => {
     expect(readResponse.status).toBe(200);
     expect(readBody.data.notification.isRead).toBe(true);
     if (db) {
-      const rows = await db
+      const rows = await db!
         .select({ isRead: notifications.isRead })
         .from(notifications)
         .where(eq(notifications.id, Number(unreadInvite.id)));
@@ -1194,16 +1227,14 @@ describe("frontlife API", () => {
   });
 
   it("scans stale spaces into claim tasks and applies approved claims", async () => {
-    if (!db) return;
-
-    const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.username, "editor")).limit(1);
-    const [candidate] = await db.select({ id: users.id }).from(users).where(eq(users.username, "zhang")).limit(1);
+    const [owner] = await db!.select({ id: users.id }).from(users).where(eq(users.username, "editor")).limit(1);
+    const [candidate] = await db!.select({ id: users.id }).from(users).where(eq(users.username, "zhang")).limit(1);
     expect(owner).toBeTruthy();
     expect(candidate).toBeTruthy();
 
     const slug = `claim-space-${Date.now()}`;
     const staleAt = new Date("2025-01-01T00:00:00.000Z");
-    await db.insert(knowledgeBases).values({
+    await db!.insert(knowledgeBases).values({
       slug,
       title: "长期未维护空间",
       description: "用于测试空间认领扫描。",
@@ -1290,7 +1321,7 @@ describe("frontlife API", () => {
     });
     expect(resolvedResponse.status).toBe(200);
 
-    const [updatedSpace] = await db
+    const [updatedSpace] = await db!
       .select({
         ownerId: knowledgeBases.ownerId,
         claimedBy: knowledgeBases.claimedBy,
@@ -1307,16 +1338,14 @@ describe("frontlife API", () => {
   });
 
   it("keeps owner unchanged when a space claim is dismissed", async () => {
-    if (!db) return;
-
-    const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.username, "editor")).limit(1);
-    const [candidate] = await db.select({ id: users.id }).from(users).where(eq(users.username, "zhang")).limit(1);
+    const [owner] = await db!.select({ id: users.id }).from(users).where(eq(users.username, "editor")).limit(1);
+    const [candidate] = await db!.select({ id: users.id }).from(users).where(eq(users.username, "zhang")).limit(1);
     expect(owner).toBeTruthy();
     expect(candidate).toBeTruthy();
 
     const slug = `claim-dismiss-${Date.now()}`;
     const staleAt = new Date("2025-01-01T00:00:00.000Z");
-    await db.insert(knowledgeBases).values({
+    await db!.insert(knowledgeBases).values({
       slug,
       title: "驳回认领空间",
       description: "用于测试驳回后保持原维护者。",
@@ -1367,7 +1396,7 @@ describe("frontlife API", () => {
     });
     expect(dismissedResponse.status).toBe(200);
 
-    const [spaceAfterDismiss] = await db
+    const [spaceAfterDismiss] = await db!
       .select({
         ownerId: knowledgeBases.ownerId,
         claimedBy: knowledgeBases.claimedBy,
@@ -1382,10 +1411,8 @@ describe("frontlife API", () => {
   });
 
   it("scans expired campus content and creates expiry notifications", async () => {
-    if (!db) return;
-
     const beforeCount = await countRows(notifications);
-    await db
+    await db!
       .update(articles)
       .set({
         confirmedAt: new Date("2024-01-01T00:00:00.000Z"),
@@ -1525,13 +1552,11 @@ describe("frontlife API", () => {
   });
 
   it("serves published compass tools, topics, articles and news from content records", async () => {
-    if (!db) return;
-
-    const ownerRows = await db.select({ id: users.id }).from(users).where(eq(users.username, "admin")).limit(1);
+    const ownerRows = await db!.select({ id: users.id }).from(users).where(eq(users.username, "admin")).limit(1);
     const ownerId = ownerRows[0].id;
     const slug = `compass-tool-${Date.now()}`;
 
-    await db.insert(contentRecords).values([
+    await db!.insert(contentRecords).values([
       {
         site: "com",
         contentType: "tool",
@@ -1619,8 +1644,7 @@ describe("frontlife API", () => {
   });
 
   it("updates compass profile and rejects unknown profile fields", async () => {
-    if (!db) return;
-    const [actor] = await db
+    const [actor] = await db!
       .select({ userId: users.id, accountId: users.accountId })
       .from(users)
       .where(eq(users.username, "compass"))
@@ -1659,8 +1683,7 @@ describe("frontlife API", () => {
   });
 
   it("lets com users create their own invite code", async () => {
-    if (!db) return;
-    const [actor] = await db
+    const [actor] = await db!
       .select({ userId: users.id, accountId: users.accountId })
       .from(users)
       .where(eq(users.username, "compass"))
@@ -1728,8 +1751,7 @@ describe("frontlife API", () => {
   });
 
   it("supports compass content likes and comments", async () => {
-    if (!db) return;
-    const [record] = await db
+    const [record] = await db!
       .select({ slug: contentRecords.slug })
       .from(contentRecords)
       .where(and(eq(contentRecords.site, "com"), eq(contentRecords.contentType, "article"), eq(contentRecords.status, "published")))
@@ -1776,7 +1798,7 @@ describe("frontlife API", () => {
     const authorization = adminAuthorization("com");
     if (db) {
       await ensureSearchLogsSiteColumn();
-      await db.insert(searchLogs).values([
+      await db!.insert(searchLogs).values([
         {
           site: "cn",
           query: `cn-only-gap-${Date.now()}`,
@@ -1916,8 +1938,6 @@ describe("frontlife API", () => {
   });
 
   it("supports compass content studio list, detail, create, update and submit", async () => {
-    if (!db) return;
-
     const authorization = adminAuthorization("com");
     const beforeContent = await countRows(contentRecords);
     const beforeTasks = await countRows(moderationTasks);
@@ -2045,11 +2065,9 @@ describe("frontlife API", () => {
   });
 
   it("lets admins disable and enable users with audit logs", async () => {
-    if (!db) return;
-
     const username = `disabled-user-${Date.now()}`;
     await register(username);
-    const [userRow] = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    const [userRow] = await db!.select().from(users).where(eq(users.username, username)).limit(1);
     expect(userRow).toBeTruthy();
 
     const disableResponse = await app.request(`/api/admin/users/${userRow.id}/status`, {
@@ -2084,7 +2102,7 @@ describe("frontlife API", () => {
     });
     expect(allowedLoginResponse.status).toBe(200);
 
-    const auditRows = await db
+    const auditRows = await db!
       .select()
       .from(auditLogs)
       .where(and(eq(auditLogs.targetType, "user"), eq(auditLogs.targetId, String(userRow.id)), eq(auditLogs.action, "admin.user_status_updated")));
@@ -2092,11 +2110,9 @@ describe("frontlife API", () => {
   });
 
   it("lets admins export user data and manage legal documents", async () => {
-    if (!db) return;
-
     const username = `compliance-user-${Date.now()}`;
     await register(username);
-    const [userRow] = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    const [userRow] = await db!.select().from(users).where(eq(users.username, username)).limit(1);
     expect(userRow).toBeTruthy();
 
     const exportResponse = await app.request(`/api/compliance/admin/data-export/${userRow.id}`, {
@@ -2155,8 +2171,6 @@ describe("frontlife API", () => {
   });
 
   it("lets admins create and edit compass content records", async () => {
-    if (!db) return;
-
     const title = `后台内容 ${Date.now()}`;
     const createResponse = await app.request("/api/compass/admin/content", {
       method: "POST",
@@ -2259,7 +2273,7 @@ describe("frontlife API", () => {
   });
 });
 
-describe("site isolation", () => {
+describe.skipIf(!db)("site isolation (Postgres integration)", () => {
   it("cn reviewer cannot access com moderation queue", async () => {
     const cnToken = `Bearer ${signToken({ sub: "1", name: "审核员", site: "cn", role: "reviewer" })}`;
     const response = await app.request("/api/moderation/tasks", {

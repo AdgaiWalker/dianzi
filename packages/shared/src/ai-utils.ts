@@ -6,25 +6,30 @@ export const extractLikelyJson = (text: string): string => {
   return text.slice(first, last + 1);
 };
 
-/** 安全解析 JSON，尝试多种容错策略 */
-export const safeParseJsonObject = (raw: string): unknown => {
-  const base = extractLikelyJson(String(raw || '')).trim();
-  const candidates: string[] = [];
+/** 安全解析 JSON 对象，永不抛出异常，非 plain object 时返回 null */
+export const safeParseJsonObject = (raw: string): Record<string, unknown> | null => {
+  const stripped = String(raw || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  const base = extractLikelyJson(stripped).trim();
+  if (!base) return null;
 
-  if (base) candidates.push(base);
+  const candidates: string[] = [base];
   if (base.startsWith('{{')) candidates.push(base.slice(1));
   if (base.endsWith('}}')) candidates.push(base.slice(0, -1));
   if (base.startsWith('{{') && base.endsWith('}}')) candidates.push(base.slice(1, -1));
 
   for (const c of candidates) {
     try {
-      return JSON.parse(c);
+      const parsed: unknown = JSON.parse(c);
+      if (isRecord(parsed)) return parsed;
     } catch {
-      // try next
+      // try next candidate
     }
   }
 
-  return JSON.parse(base || '{}');
+  return null;
 };
 
 /** 智谱 Chat API 响应类型 */

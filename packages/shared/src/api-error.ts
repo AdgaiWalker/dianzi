@@ -54,9 +54,15 @@ export function createReadableMessage(config: ReadableMessageConfig) {
   };
 }
 
-/** 从 catch 中的 unknown 提取可读错误消息 */
+/** 从 catch 中的 unknown 提取可读错误消息（空/空白消息自动回退到 fallback） */
 export function getErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'string') return err;
+  if (err instanceof Error) {
+    const message = err.message.trim();
+    return message || fallback;
+  }
+  if (typeof err === 'string') {
+    const message = err.trim();
+    return message || fallback;
+  }
   return fallback;
 }

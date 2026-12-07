@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getCategoryBySlug, type AdminCampusArticleDetail, type ModerationTaskRecord, type SpaceClaimScanItem } from "@dianzi/shared";
 import { db } from "../../db/client";
 import { articles, knowledgeBases, moderationTasks, notifications, posts, users } from "../../db/schema";
@@ -174,21 +174,41 @@ export async function scanStaleCampusSpacesForClaim(input: {
   const items: SpaceClaimScanItem[] = [];
   let skippedCount = 0;
 
-  for (const space of spaces) {
-    if (items.length >= input.limit) break;
+  const candidateSpaces = spaces.filter((space) => {
     if (space.ownerId === input.candidateUserId) {
       skippedCount += 1;
-      continue;
+      return false;
     }
+    return true;
+  });
 
-    const lastActiveAt = await readSpaceLastActiveAt(space.dbId, space.updatedAt);
-    if (lastActiveAt > cutoff) {
-      skippedCount += 1;
-      continue;
-    }
+  if (candidateSpaces.length === 0) {
+    return { items, skippedCount };
+  }
 
-    const existing = await db
-      .select({ id: moderationTasks.id })
+  const spaceIds = candidateSpaces.map((space) => space.dbId);
+  const spaceSlugs = candidateSpaces.map((space) => space.slug);
+
+  // Batch-read article activity, post activity, and existing pending claim tasks in 3 O(1) queries instead of 3N.
+  const [articleActivityRows, postActivityRows, existingTaskRows] = await Promise.all([
+    db
+      .select({
+        kbId: articles.kbId,
+        latestAt: sql<Date | null>`max(${articles.updatedAt})`,
+      })
+      .from(articles)
+      .where(inArray(articles.kbId, spaceIds))
+      .groupBy(articles.kbId),
+    db
+      .select({
+        kbId: posts.kbId,
+        latestAt: sql<Date | null>`max(${posts.updatedAt})`,
+      })
+      .from(posts)
+      .where(inArray(posts.kbId, spaceIds))
+      .groupBy(posts.kbId),
+    db
+      .select({ targetId: moderationTasks.targetId })
       .from(moderationTasks)
       .where(
         and(
@@ -196,21 +216,54 @@ export async function scanStaleCampusSpacesForClaim(input: {
           eq(moderationTasks.type, "space_claim"),
           eq(moderationTasks.status, "pending"),
           eq(moderationTasks.targetType, "space"),
-          eq(moderationTasks.targetId, space.slug),
+          inArray(moderationTasks.targetId, spaceSlugs),
           sql`${moderationTasks.payload}->>'candidateUserId' = ${String(input.candidateUserId)}`,
         ),
-      )
-      .limit(1);
+      ),
+  ]);
 
-    if (existing[0]) {
+  const articleLatestByKb = new Map<number, Date>();
+  for (const row of articleActivityRows) {
+    if (row.latestAt instanceof Date) articleLatestByKb.set(row.kbId, row.latestAt);
+  }
+  const postLatestByKb = new Map<number, Date>();
+  for (const row of postActivityRows) {
+    if (row.kbId !== null && row.latestAt instanceof Date) postLatestByKb.set(row.kbId, row.latestAt);
+  }
+  const existingClaimSlugs = new Set(existingTaskRows.map((row) => row.targetId));
+
+  const toCreate: Array<{
+    space: (typeof candidateSpaces)[number];
+    lastActiveAt: Date;
+  }> = [];
+
+  for (const space of candidateSpaces) {
+    if (toCreate.length >= input.limit) break;
+
+    const activityDates = [
+      space.updatedAt,
+      articleLatestByKb.get(space.dbId),
+      postLatestByKb.get(space.dbId),
+    ].filter((value): value is Date => value instanceof Date);
+    const lastActiveAt = new Date(Math.max(...activityDates.map((value) => value.getTime())));
+
+    if (lastActiveAt > cutoff || existingClaimSlugs.has(space.slug)) {
       skippedCount += 1;
       continue;
     }
 
-    const [task] = await db
-      .insert(moderationTasks)
-      .values({
-        site: "cn",
+    toCreate.push({ space, lastActiveAt });
+  }
+
+  if (toCreate.length === 0) {
+    return { items, skippedCount };
+  }
+
+  const insertedTasks = await db
+    .insert(moderationTasks)
+    .values(
+      toCreate.map(({ space, lastActiveAt }) => ({
+        site: "cn" as const,
         type: "space_claim",
         status: "pending",
         targetType: "space",
@@ -224,26 +277,36 @@ export async function scanStaleCampusSpacesForClaim(input: {
           candidateUserId: String(input.candidateUserId),
           lastActiveAt: lastActiveAt.toISOString(),
         },
-      })
-      .returning({ id: moderationTasks.id });
+      })),
+    )
+    .returning({ id: moderationTasks.id, targetId: moderationTasks.targetId });
 
-    if (!task) {
-      skippedCount += 1;
-      continue;
-    }
+  const taskIdBySlug = new Map(insertedTasks.map((row) => [row.targetId, row.id]));
 
-    await db.insert(notifications).values({
+  const notificationValues = toCreate
+    .filter(({ space }) => taskIdBySlug.has(space.slug))
+    .map(({ space }) => ({
       userId: input.candidateUserId,
-      site: "cn",
-      type: "claim",
+      site: "cn" as const,
+      type: "claim" as const,
       title: "空间可以认领",
       content: `空间 ${space.title} 已较久无人维护，你可以参与认领。`,
       relatedType: "space",
       relatedId: space.dbId,
-    });
+    }));
 
+  if (notificationValues.length > 0) {
+    await db.insert(notifications).values(notificationValues);
+  }
+
+  for (const { space, lastActiveAt } of toCreate) {
+    const taskId = taskIdBySlug.get(space.slug);
+    if (!taskId) {
+      skippedCount += 1;
+      continue;
+    }
     items.push({
-      taskId: String(task.id),
+      taskId: String(taskId),
       spaceId: String(space.dbId),
       spaceSlug: space.slug,
       spaceTitle: space.title,
@@ -295,25 +358,6 @@ export async function approveSpaceClaimTask(task: ModerationTaskRecord) {
     });
 
   return after ? { before, after } : null;
-}
-
-async function readSpaceLastActiveAt(spaceId: number, fallback: Date) {
-  if (!db) return fallback;
-
-  const [articleActivity] = await db
-    .select({ latestAt: sql<Date | null>`max(${articles.updatedAt})` })
-    .from(articles)
-    .where(eq(articles.kbId, spaceId));
-  const [postActivity] = await db
-    .select({ latestAt: sql<Date | null>`max(${posts.updatedAt})` })
-    .from(posts)
-    .where(eq(posts.kbId, spaceId));
-
-  const values = [fallback, articleActivity?.latestAt, postActivity?.latestAt].filter(
-    (value): value is Date => value instanceof Date,
-  );
-
-  return new Date(Math.max(...values.map((value) => value.getTime())));
 }
 
 function stringPayload(payload: Record<string, unknown>, key: string) {

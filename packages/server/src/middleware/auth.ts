@@ -27,7 +27,7 @@ export const authMiddleware = createMiddleware(async (c, next) => {
   const tokenSite = authUser.siteContext ?? authUser.site;
 
   if (siteContext === "all" && authUser.role !== "admin") {
-    return c.json({ error: "没有跨站访问权限" }, 401);
+    return c.json({ error: "没有跨站访问权限" }, 403);
   }
 
   if (tokenSite && siteContext !== "all" && tokenSite !== siteContext) {
@@ -45,11 +45,28 @@ export function resolveAuthUser(c: Context) {
   return verifyToken(token);
 }
 
+/**
+ * Optional auth helper that validates and checks revocation when an Authorization header is supplied.
+ * If no Authorization header is present, returns { actor: null, invalid: false }.
+ */
+export async function resolveOptionalAuthUser(
+  c: Context,
+): Promise<{ actor: AuthTokenPayload | null; invalid: boolean }> {
+  const header = c.req.header("authorization");
+  if (!header) return { actor: null, invalid: false };
+  if (!header.startsWith("Bearer ")) return { actor: null, invalid: true };
+  const token = header.slice("Bearer ".length).trim();
+  const actor = verifyToken(token);
+  if (!actor) return { actor: null, invalid: true };
+  if (await isTokenInvalidated(actor)) return { actor: null, invalid: true };
+  return { actor, invalid: false };
+}
+
 export function requireAuthUser(c: Context) {
   return c.get("authUser");
 }
 
-async function isTokenInvalidated(authUser: AuthTokenPayload) {
+export async function isTokenInvalidated(authUser: AuthTokenPayload) {
   if (!db) return false;
 
   const userId = Number(authUser.sub);

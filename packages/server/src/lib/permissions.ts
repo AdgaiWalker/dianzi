@@ -20,18 +20,21 @@ export interface PermissionState {
 }
 
 export function getPermissionStateFromTrustLevel(trustLevel: TrustLevel): PermissionState {
+  const rank = getTrustLevelRank(trustLevel);
   return {
     trustLevel,
     permissions: {
-      canPost: TRUST_LEVEL_ORDER[trustLevel] >= TRUST_LEVEL_ORDER.user,
-      canWrite: TRUST_LEVEL_ORDER[trustLevel] >= TRUST_LEVEL_ORDER.author,
-      canCreateSpace: TRUST_LEVEL_ORDER[trustLevel] >= TRUST_LEVEL_ORDER.senior,
+      canPost: rank >= TRUST_LEVEL_ORDER.user,
+      canWrite: rank >= TRUST_LEVEL_ORDER.author,
+      canCreateSpace: rank >= TRUST_LEVEL_ORDER.senior,
     },
   };
 }
 
-export function getTrustLevelRank(trustLevel: TrustLevel) {
-  return TRUST_LEVEL_ORDER[trustLevel];
+export function getTrustLevelRank(trustLevel: TrustLevel): number {
+  return Object.prototype.hasOwnProperty.call(TRUST_LEVEL_ORDER, trustLevel)
+    ? TRUST_LEVEL_ORDER[trustLevel]
+    : -1;
 }
 
 export function getHigherTrustLevel(current: TrustLevel, next: TrustLevel): TrustLevel {

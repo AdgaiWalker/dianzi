@@ -1,33 +1,17 @@
-import type { SiteContext } from "@dianzi/shared";
+import type {
+  CreateIdeaRequest,
+  IdeaAiStructure,
+  RefineIdeaResponse,
+} from "@dianzi/shared";
 
-export interface CreateIdeaInput {
-  rawInput: string;
-  sourceType: string;
-  visibility?: "public" | "private";
-  allowCollaboration?: boolean;
-}
-
-export interface RefineIdeaResponse {
-  title: string;
-  summary: string;
-  sourceScene: string;
-  problem: string;
-  targetUsers: string;
-  solutions: string[];
-  validationSteps: string[];
-  risks: string[];
-  tags: string[];
-}
+export type CreateIdeaInput = CreateIdeaRequest;
+export type { RefineIdeaResponse };
 
 export interface SaveStructuredIdeaInput {
   title: string;
   summary: string;
+  sourceScene: string;
+  aiModel: string;
   tags: string[];
-  aiStructure: {
-    problem: string;
-    targetUsers: string;
-    possibleSolutions: string[];
-    validationSteps: string[];
-    risks: string[];
-  };
+  aiStructure: IdeaAiStructure;
 }

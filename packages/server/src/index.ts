@@ -20,7 +20,7 @@ if (isDirectRun) {
       port,
     },
     (info) => {
-      console.log(`frontlife-api listening on http://localhost:${info.port}`);
+      console.log(`dianzi-api listening on http://localhost:${info.port}`);
     },
   );
 

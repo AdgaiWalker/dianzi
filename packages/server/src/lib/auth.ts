@@ -38,16 +38,16 @@ export function verifyPassword(password: string, stored: string | null | undefin
 }
 
 // 启动时校验，防止生产环境使用默认 secret
-const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET) {
+if (!process.env.JWT_SECRET?.trim()) {
   console.warn("[auth] JWT_SECRET 未设置，仅允许开发环境继续。");
 }
 
 function getSecret(): string {
-  if (!JWT_SECRET) {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
     throw new Error("JWT_SECRET 未配置，拒绝签名/验签。");
   }
-  return JWT_SECRET;
+  return secret;
 }
 
 export function signToken(payload: Record<string, string>) {
@@ -66,17 +66,25 @@ export function signToken(payload: Record<string, string>) {
 }
 
 export function verifyToken(token: string): AuthTokenPayload | null {
+  if (typeof token !== "string" || !token) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
 
   const [header, body, signature] = parts;
-  const expected = createHmac("sha256", getSecret()).update(`${header}.${body}`).digest("base64url");
+  if (!header || !body || !signature) return null;
 
-  if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  const expected = createHmac("sha256", getSecret()).update(`${header}.${body}`).digest("base64url");
+  const sigBuf = Buffer.from(signature, "utf8");
+  const expBuf = Buffer.from(expected, "utf8");
+
+  if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
 
   try {
+    const parsedHeader = JSON.parse(Buffer.from(header, "base64url").toString("utf8")) as { alg?: unknown; typ?: unknown };
+    if (parsedHeader?.alg !== "HS256" || parsedHeader?.typ !== "JWT") return null;
+
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as AuthTokenPayload;
-    return payload?.sub ? payload : null;
+    return payload && typeof payload.sub === "string" && payload.sub.length > 0 ? payload : null;
   } catch {
     return null;
   }

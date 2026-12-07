@@ -33,6 +33,28 @@ export async function getModerationTask(site: SiteContext, id: number): Promise<
   return rows[0] ? toRecord(rows[0]) : null;
 }
 
+export function buildModerationDedupKey(input: {
+  site: string;
+  type: string;
+  targetType: string;
+  targetId: string;
+}): string {
+  return `${input.site}:${input.type}:${input.targetType}:${input.targetId}`;
+}
+
+export function insertOrDedupPendingTask<
+  T extends { id: string; site: string; type: string; targetType: string; targetId: string; status: string },
+>(existingTasks: readonly T[], candidate: T): { task: T; deduplicated: boolean; tasks: T[] } {
+  const key = buildModerationDedupKey(candidate);
+  const existing = existingTasks.find(
+    (task) => task.status === "pending" && buildModerationDedupKey(task) === key,
+  );
+  if (existing) {
+    return { task: existing, deduplicated: true, tasks: [...existingTasks] };
+  }
+  return { task: candidate, deduplicated: false, tasks: [...existingTasks, candidate] };
+}
+
 export async function createModerationTask(
   input: CreateModerationTaskRequest,
   reporterId: number | null,

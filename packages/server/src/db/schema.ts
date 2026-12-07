@@ -1278,6 +1278,7 @@ export const ideaReactions = pgTable(
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
+    uniqueIndex("idea_reactions_idea_user_type_idx").on(table.ideaId, table.userId, table.reactionType),
     index("idea_reactions_idea_id_idx").on(table.ideaId),
     index("idea_reactions_user_id_idx").on(table.userId),
     index("idea_reactions_type_idx").on(table.reactionType),
@@ -1322,6 +1323,7 @@ export const ideaEdges = pgTable(
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
+    uniqueIndex("idea_edges_source_target_type_idx").on(table.sourceIdeaId, table.targetIdeaId, table.edgeType),
     index("idea_edges_source_idx").on(table.sourceIdeaId),
     index("idea_edges_target_idx").on(table.targetIdeaId),
   ]

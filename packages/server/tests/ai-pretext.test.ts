@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildAiPretextMessages } from "../src/modules/ai-gateway/pretext";
 import { callGatewayChat } from "../src/modules/ai-gateway/service";
+import { buildRefineMessages } from "../src/modules/ideas/engine";
 
 describe("AI pretext", () => {
   afterEach(() => {
@@ -36,11 +37,32 @@ describe("AI pretext", () => {
     expect(comMessages[0].content).toContain("compass_solution");
   });
 
+  it("builds DIANZI pretext for ideas/refine route and preserves refine system prompt", () => {
+    const refineMessages = buildRefineMessages({
+      rawInput: "做一个自动整理报销单据的小工具",
+      sourceType: "work_efficiency",
+    });
+
+    const messages = buildAiPretextMessages({
+      site: "cn",
+      route: "ideas/refine",
+      messages: refineMessages,
+    });
+
+    expect(messages).toHaveLength(3);
+    expect(messages[0]).toMatchObject({ role: "system" });
+    expect(messages[0].content).toContain("点子 DIANZI");
+    expect(messages[0].content).toContain("ideas_refine");
+    expect(messages[0].content).not.toContain("盘根校园");
+    expect(messages[1]).toEqual(refineMessages[0]);
+    expect(messages[2]).toEqual(refineMessages[1]);
+  });
+
   it("injects global pretext before caller messages when sending model requests", async () => {
     process.env.AI_API_KEY = "test-key";
     process.env.AI_BASE_URL = "https://ai.example.test";
 
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn(async (_url: string | URL, _init?: RequestInit) => {
       return new Response(
         JSON.stringify({
           choices: [{ message: { content: "可执行方案" } }],
@@ -51,7 +73,7 @@ describe("AI pretext", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await callGatewayChat({
+    const result = await callGatewayChat({
       site: "com",
       actor: null,
       guestKey: "pretext-test",
@@ -68,8 +90,11 @@ describe("AI pretext", () => {
       quotaCost: 0,
     });
 
+    expect(result.mode).toBe("ai");
+    expect(result.model).toBe("glm-4-flash");
     expect(fetchMock).toHaveBeenCalledOnce();
-    const requestBody = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+    const firstCallInit = fetchMock.mock.calls[0]?.[1];
+    const requestBody = JSON.parse((firstCallInit?.body as string) ?? "{}") as {
       messages: Array<{ role: string; content: string }>;
     };
 
