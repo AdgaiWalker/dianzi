@@ -67,6 +67,9 @@ jobs:
       - name: Push database schema
         run: pnpm --filter @dianzi/server db:push --force
 
+      - name: Seed database for integration tests
+        run: pnpm --filter @dianzi/server db:seed
+
       - name: Run full test suite (unit + property + Postgres integration)
         run: pnpm test
 
