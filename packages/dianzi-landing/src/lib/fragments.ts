@@ -29,9 +29,14 @@ const fragmentWords = [
   '真实需求'
 ];
 
+const MAX_FRAGMENTS = 500;
+
 export function buildFragments(count = 92): FragmentSpec[] {
-  return Array.from({ length: count }, (_, index) => {
-    const angle = (index / count) * Math.PI * 2;
+  const safeCount = Number.isFinite(count) ? Math.max(0, Math.min(Math.floor(count), MAX_FRAGMENTS)) : 0;
+  if (safeCount === 0) return [];
+
+  return Array.from({ length: safeCount }, (_, index) => {
+    const angle = (index / safeCount) * Math.PI * 2;
     const wave = Math.sin(index * 1.71) * 0.5 + 0.5;
     const radius = 120 + wave * 320 + (index % 7) * 18;
     const x = Math.cos(angle) * radius;

@@ -31,7 +31,12 @@ export default function App() {
       </section>
 
       <section className="preview-strip" id="preview">
-        <img src="/materials/dianzi-opening-storyboard.png" alt="DIANZI 开场动画 8 个关键镜头分镜" />
+        <img
+          src="/materials/dianzi-opening-storyboard.jpg"
+          alt="DIANZI 开场动画 8 个关键镜头分镜"
+          loading="lazy"
+          decoding="async"
+        />
       </section>
     </main>
   );

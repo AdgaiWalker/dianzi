@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, PenLine, Search } from 'lucide-react';
+import { getErrorMessage } from '@dianzi/shared';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
@@ -47,7 +48,7 @@ export default function Header() {
       .getNotifications()
       .then((result) => setNotifications(result.notifications))
       .catch((err) => {
-        setNotificationError(err instanceof Error ? err.message : '通知加载失败，请稍后重试。');
+        setNotificationError(getErrorMessage(err, '通知加载失败，请稍后重试。'));
       });
   }, [resetNotifications, setNotifications, token]);
 
@@ -148,7 +149,7 @@ export default function Header() {
                       await api.markNotificationRead(item.id);
                       markNotificationRead(item.id);
                     } catch (err) {
-                      setNotificationError(err instanceof Error ? err.message : '通知标记已读失败，请稍后重试。');
+                      setNotificationError(getErrorMessage(err, '通知标记已读失败，请稍后重试。'));
                     }
                   }}
                   className="block w-full rounded-xl px-3 py-2 text-left hover:bg-bg-subtle"

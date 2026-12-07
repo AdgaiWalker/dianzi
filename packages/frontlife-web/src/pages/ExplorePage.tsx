@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Compass, LoaderCircle, PlusCircle, Search } from 'lucide-react';
-import { CAMPUS_CATEGORIES } from '@dianzi/shared';
+import { CAMPUS_CATEGORIES, getErrorMessage } from '@dianzi/shared';
 import { EmptyState, ErrorState, LoadingState } from '@/components/LoadingState';
 import { api, type SpaceSummary } from '@/services/api';
 import { useUserStore } from '@/store/useUserStore';
@@ -35,7 +35,7 @@ export default function ExplorePage() {
         if (!cancelled) setSpaces(result.spaces);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '空间加载失败');
+        if (!cancelled) setError(getErrorMessage(err, '空间加载失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -77,7 +77,7 @@ export default function ExplorePage() {
       setSpaceDescription('');
       navigate(`/space/${result.space.id}`);
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : '空间创建失败，请稍后重试。');
+      setCreateError(getErrorMessage(err, '空间创建失败，请稍后重试。'));
     } finally {
       setCreateLoading(false);
     }

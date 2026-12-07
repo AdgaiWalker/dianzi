@@ -6,7 +6,7 @@ import {
   Play,
   XCircle,
 } from "lucide-react";
-import type { ModerationTaskRecord } from "@dianzi/shared";
+import { getErrorMessage, type ModerationTaskRecord } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { useApiResource } from "../components/useApiResource";
@@ -26,7 +26,7 @@ export function ReviewDetail({ site, token }: PageProps) {
       setMessage("审核状态已更新");
       resource.refresh();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "审核状态更新失败");
+      setMessage(getErrorMessage(err, "审核状态更新失败"));
     }
   };
 

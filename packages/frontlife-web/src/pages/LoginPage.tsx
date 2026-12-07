@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import type { LegalDocumentRecord } from '@dianzi/shared';
+import { getErrorMessage, type LegalDocumentRecord } from '@dianzi/shared';
 import { ArrowLeft, CheckCircle, FileText, Lock, Mail, User } from 'lucide-react';
 import { api } from '@/services/api';
 import { consumeSessionReason, SESSION_EXPIRED_MESSAGE, SESSION_EXPIRED_REASON } from '@/services/authSession';
@@ -57,7 +57,7 @@ export default function LoginPage() {
         if (active) setLegalDocuments(result.items);
       })
       .catch((err) => {
-        if (active) setLegalError(err instanceof Error ? err.message : '协议加载失败，请稍后重试。');
+        if (active) setLegalError(getErrorMessage(err, '协议加载失败，请稍后重试。'));
       })
       .finally(() => {
         if (active) setLegalLoading(false);
@@ -83,7 +83,7 @@ export default function LoginPage() {
         await api.requestPasswordReset({ email: resetEmail.trim() });
         setSuccessMessage('如果该账号存在，重置链接已发送到邮箱。请查收邮件。');
       } catch (err) {
-        setError(err instanceof Error ? err.message : '请求失败，请稍后重试。');
+        setError(getErrorMessage(err, '请求失败，请稍后重试。'));
       } finally {
         setSubmitting(false);
       }
@@ -113,7 +113,7 @@ export default function LoginPage() {
           setSuccessMessage('');
         }, 2000);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '重置失败，请稍后重试。');
+        setError(getErrorMessage(err, '重置失败，请稍后重试。'));
       } finally {
         setSubmitting(false);
       }
@@ -152,7 +152,7 @@ export default function LoginPage() {
       clearSessionExpired();
       navigate('/me');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败');
+      setError(getErrorMessage(err, '登录失败'));
     } finally {
       setSubmitting(false);
     }

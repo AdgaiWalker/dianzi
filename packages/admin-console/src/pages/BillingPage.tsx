@@ -1,6 +1,6 @@
 ﻿import { useCallback, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import type { PaymentOrderRecord, QuotaRecord } from "@dianzi/shared";
+import { getErrorMessage, type PaymentOrderRecord, type QuotaRecord } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { useApiResource } from "../components/useApiResource";
@@ -22,7 +22,7 @@ export function BillingPage({ site, token }: PageProps) {
       await confirmPaymentOrder(site, token, orderId);
       await resource.refresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "订单确认失败，请稍后重试");
+      setActionError(getErrorMessage(err, "订单确认失败，请稍后重试"));
     } finally {
       setProcessingOrderId(null);
     }

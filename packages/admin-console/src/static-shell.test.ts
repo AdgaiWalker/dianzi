@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+const currentDir = dirname(fileURLToPath(import.meta.url));
+
 describe('admin static html shell', () => {
-  const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8');
+  const html = readFileSync(resolve(currentDir, '../index.html'), 'utf8');
 
   it('renders the admin entry before JavaScript executes', () => {
     const rootContent = html.match(/<div id="root">([\s\S]*?)<script type="module"/)?.[1] ?? '';

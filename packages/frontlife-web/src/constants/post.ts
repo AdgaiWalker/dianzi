@@ -1,4 +1,4 @@
-import type { PostTag } from '@/types';
+export type PostTag = 'help' | 'secondhand' | 'event' | 'discussion' | 'share';
 
 export const POST_TAGS: { value: PostTag; label: string }[] = [
   { value: 'share', label: '#分享' },

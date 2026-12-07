@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AccountDeletionRequestRecord, DataExportResponse } from '@dianzi/shared';
+import { getErrorMessage, type AccountDeletionRequestRecord, type DataExportResponse } from '@dianzi/shared';
 import { api } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
 import type { CertificationStatus } from './useProfileData';
@@ -27,7 +27,7 @@ export function useProfileActions(setCertStatus: (status: CertificationStatus) =
     try {
       setExportResult(await api.exportUserData());
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : '数据导出失败，请稍后重试。');
+      setExportError(getErrorMessage(err, '数据导出失败，请稍后重试。'));
     } finally {
       setExportLoading(false);
     }
@@ -44,7 +44,7 @@ export function useProfileActions(setCertStatus: (status: CertificationStatus) =
       setDeletionRequest(result);
       setDeletionReason('');
     } catch (err) {
-      setDeletionError(err instanceof Error ? err.message : '注销申请提交失败，请稍后重试。');
+      setDeletionError(getErrorMessage(err, '注销申请提交失败，请稍后重试。'));
     } finally {
       setDeletionLoading(false);
     }
@@ -67,7 +67,7 @@ export function useProfileActions(setCertStatus: (status: CertificationStatus) =
       setCertSchoolId('');
       setCertSchoolName('');
     } catch (err) {
-      setCertError(err instanceof Error ? err.message : '认证申请提交失败，请稍后重试。');
+      setCertError(getErrorMessage(err, '认证申请提交失败，请稍后重试。'));
     } finally {
       setCertSubmitting(false);
     }
@@ -79,7 +79,7 @@ export function useProfileActions(setCertStatus: (status: CertificationStatus) =
       await api.markNotificationRead(id);
       markNotificationRead(id);
     } catch (err) {
-      setNotificationError(err instanceof Error ? err.message : '通知标记已读失败，请稍后重试。');
+      setNotificationError(getErrorMessage(err, '通知标记已读失败，请稍后重试。'));
     }
   };
 

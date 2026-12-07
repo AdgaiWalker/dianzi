@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getErrorMessage } from '@dianzi/shared';
+import type { PostTag } from '@/constants/post';
 import { api, type SpaceSummary } from '@/services/api';
+import { parseComposerParams } from './composerParams';
 
 const RECOMMENDED_SPACE_IDS = ['arrival', 'food', 'academic', 'print'];
-const allowedTags = ['share', 'help', 'secondhand', 'event', 'discussion'];
 
 interface UseHomeComposerInput {
   searchParams: URLSearchParams;
@@ -15,7 +17,7 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
   const [writeOpen, setWriteOpen] = useState(false);
   const [postContent, setPostContent] = useState('');
   const [postSpaceId, setPostSpaceId] = useState('freeboard');
-  const [postTag, setPostTag] = useState('share');
+  const [postTag, setPostTag] = useState<PostTag>('share');
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [spacesError, setSpacesError] = useState('');
   const [postError, setPostError] = useState('');
@@ -40,7 +42,7 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
       })
       .catch((err) => {
         setSpaces([]);
-        setSpacesError(err instanceof Error ? err.message : '空间列表加载失败，请稍后重试。');
+        setSpacesError(getErrorMessage(err, '空间列表加载失败，请稍后重试。'));
       });
   }, []);
 
@@ -61,22 +63,18 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
   }, [postContent]);
 
   useEffect(() => {
-    if (searchParams.get('write') !== '1' || !canPost) return;
+    const parsed = parseComposerParams(searchParams, canPost);
+    if (!parsed.writeOpen) return;
 
     setWriteOpen(true);
 
-    const requestedTag = searchParams.get('tag');
-    if (requestedTag && allowedTags.includes(requestedTag)) {
-      setPostTag(requestedTag);
+    if (parsed.tag) {
+      setPostTag(parsed.tag);
     }
 
-    const helpQuery = searchParams.get('q')?.trim();
-    if (requestedTag === 'help' && helpQuery) {
-      const prefillKey = `help:${helpQuery}`;
-      if (prefillKeyRef.current !== prefillKey) {
-        setPostContent(`我想问：${helpQuery}`);
-        prefillKeyRef.current = prefillKey;
-      }
+    if (parsed.prefillKey && parsed.prefillContent && prefillKeyRef.current !== parsed.prefillKey) {
+      setPostContent(parsed.prefillContent);
+      prefillKeyRef.current = parsed.prefillKey;
     }
   }, [canPost, searchParams]);
 
@@ -99,7 +97,7 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
       setWriteOpen(false);
       onPosted(result.post.spaceId);
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : '发布失败，请稍后重试。');
+      setPostError(getErrorMessage(err, '发布失败，请稍后重试。'));
     }
   };
 

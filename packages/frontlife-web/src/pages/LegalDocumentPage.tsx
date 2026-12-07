@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
-import type { LegalDocumentRecord, LegalDocumentType } from '@dianzi/shared';
+import { getErrorMessage, type LegalDocumentRecord, type LegalDocumentType } from '@dianzi/shared';
 import { ErrorState, LoadingState } from '@/components/LoadingState';
 import { api } from '@/services/api';
 
@@ -23,7 +23,7 @@ export default function LegalDocumentPage({ type }: LegalDocumentPageProps) {
       .then((result) => {
         setDocument(result.items[0] ?? null);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : '协议加载失败，请稍后重试。'))
+      .catch((err) => setError(getErrorMessage(err, '协议加载失败，请稍后重试。')))
       .finally(() => setLoading(false));
   }, [reloadKey, type]);
 

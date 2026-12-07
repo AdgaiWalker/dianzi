@@ -1,6 +1,6 @@
 ﻿import { useCallback, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import type { SiteConfigRecord } from "@dianzi/shared";
+import { getErrorMessage, type SiteConfigRecord } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { useApiResource } from "../components/useApiResource";
@@ -37,7 +37,7 @@ function ConfigEditor({ item, site, token, onSaved }: PageProps & { item: SiteCo
       setMessage("配置已保存");
       onSaved();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "配置保存失败");
+      setMessage(getErrorMessage(err, "配置保存失败"));
     }
   };
 

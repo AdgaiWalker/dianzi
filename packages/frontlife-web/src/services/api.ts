@@ -9,12 +9,21 @@ import type {
   CampusCapabilityResponse,
   CreateCampusSpaceRequest,
   CreateArticleInput,
+  CreateIdeaRequest,
+  CreateIdeaResponseRequest,
   CreatePostInput,
   DataExportResponse,
   FeedResponse,
+  IdeaDetailRecord,
+  IdeaReactionToggleResult,
+  IdeaReactionType,
+  IdeaRecord,
+  IdeaResponseRecord,
   IdentityMeResponse,
   IdentitySession,
   LegalDocumentRecord,
+  ListIdeasQuery,
+  ListIdeasResponse,
   ModerationTaskRecord,
   NotificationRecord,
   PasswordResetConfirmRequest,
@@ -24,12 +33,12 @@ import type {
   PostRecord,
   PostReplyRecord,
   ProfileResponse,
+  RefineIdeaResult,
   SearchResponse,
   SpaceSummary,
 } from '@dianzi/shared';
 import { handleExpiredSession, SESSION_EXPIRED_MESSAGE } from './authSession';
 import { trackCampusEvent } from './analyticsService';
-import { offlineCampusContent } from './offlineCampusContent';
 
 export type {
   ArticleDetail,
@@ -177,7 +186,7 @@ export const spacesApi = {
   listSpaces() {
     return withOfflineFallback(
       () => request<{ spaces: SpaceSummary[] }>('/api/campus/spaces'),
-      offlineCampusContent.listSpaces,
+      (offline) => offline.listSpaces(),
     );
   },
 
@@ -191,9 +200,9 @@ export const spacesApi = {
 
   getSpace(id: string) {
     return withOfflineFallback(
-      () => request<{ space: SpaceSummary; articles: ArticleSummary[] }>(`/api/campus/spaces/${id}`),
-      () => {
-        const result = offlineCampusContent.getSpace(id);
+      () => request<{ space: SpaceSummary; articles: ArticleSummary[] }>(`/api/campus/spaces/${encodeURIComponent(id)}`),
+      (offline) => {
+        const result = offline.getSpace(id);
         if (!result) throw new ApiError('空间加载失败，请稍后重试。', 0);
         return result;
       },
@@ -226,9 +235,9 @@ export const articlesApi = {
       article: ArticleDetail;
       previousArticleId: string | null;
       nextArticleId: string | null;
-      }>(`/api/campus/articles/${id}`),
-      () => {
-        const result = offlineCampusContent.getArticle(id);
+      }>(`/api/campus/articles/${encodeURIComponent(id)}`),
+      (offline) => {
+        const result = offline.getArticle(id);
         if (!result) throw new ApiError('文章加载失败，请稍后重试。', 0);
         return result;
       },
@@ -247,7 +256,7 @@ export const articlesApi = {
   },
 
   updateArticle(articleId: string, input: { title?: string; content?: string; summary?: string }) {
-    return request<{ article: ArticleDetail }>(`/api/campus/articles/${articleId}`, {
+    return request<{ article: ArticleDetail }>(`/api/campus/articles/${encodeURIComponent(articleId)}`, {
       method: 'PATCH',
       authIntent: 'write',
       body: JSON.stringify(input),
@@ -255,15 +264,17 @@ export const articlesApi = {
   },
 
   generateArticleDraft(input: { topic: string; spaceTitle?: string }) {
-    return request<{
-      mode: 'ai' | 'demo';
-      fallbackReason: string;
+    type GatewayChatPayload = {
+      mode?: 'ai' | 'demo';
+      fallbackReason?: string;
       choices?: Array<{
         message?: {
           content?: string;
         };
       }>;
-    }>('/api/ai-gateway/chat', {
+    };
+
+    return request<GatewayChatPayload | ApiEnvelope<GatewayChatPayload>>('/api/ai-gateway/chat', {
       method: 'POST',
       authIntent: 'write',
       body: JSON.stringify({
@@ -277,7 +288,8 @@ export const articlesApi = {
         scenario: 'campus_write',
         max_tokens: 1000,
       }),
-    }).then((result) => {
+    }).then((raw) => {
+      const result = 'ok' in raw ? unwrapEnvelope(raw) : raw;
       const content = result.choices?.[0]?.message?.content?.trim() || `# ${input.topic}\n\n请补充正文内容。`;
       return {
         reply: result.mode === 'demo' ? 'AI 写作当前处于演示模式，已生成基础草稿。' : '已生成文章草稿。',
@@ -295,7 +307,7 @@ export const articlesApi = {
       articleId: string;
       helpfulCount: number;
       confirmedAt: string;
-    }>(`/api/campus/articles/${articleId}/helpful`, {
+    }>(`/api/campus/articles/${encodeURIComponent(articleId)}/helpful`, {
       method: 'POST',
       authIntent: 'write',
     }).then((result) => {
@@ -314,7 +326,7 @@ export const articlesApi = {
         note: string;
         createdAt: string;
       };
-    }>(`/api/campus/articles/${articleId}/changed`, {
+    }>(`/api/campus/articles/${encodeURIComponent(articleId)}/changed`, {
       method: 'POST',
       authIntent: 'write',
       body: JSON.stringify({ note }),
@@ -326,7 +338,7 @@ export const articlesApi = {
 
   resolveArticleChanged(articleId: string) {
     return request<{ articleId: string; resolved: boolean }>(
-      `/api/campus/articles/${articleId}/resolve-changed`,
+      `/api/campus/articles/${encodeURIComponent(articleId)}/resolve-changed`,
       { method: 'POST', authIntent: 'write' },
     );
   },
@@ -335,8 +347,8 @@ export const articlesApi = {
 export const postsApi = {
   getSpacePosts(spaceId: string) {
     return withOfflineFallback(
-      () => request<{ posts: PostRecord[] }>(`/api/campus/spaces/${spaceId}/posts`),
-      offlineCampusContent.getSpacePosts,
+      () => request<{ posts: PostRecord[] }>(`/api/campus/spaces/${encodeURIComponent(spaceId)}/posts`),
+      (offline) => offline.getSpacePosts(),
     );
   },
 
@@ -352,7 +364,7 @@ export const postsApi = {
   },
 
   replyToPost(postId: string, content: string) {
-    return request<{ reply: PostReplyRecord }>(`/api/campus/posts/${postId}/replies`, {
+    return request<{ reply: PostReplyRecord }>(`/api/campus/posts/${encodeURIComponent(postId)}/replies`, {
       method: 'POST',
       authIntent: 'write',
       body: JSON.stringify({ content }),
@@ -363,7 +375,7 @@ export const postsApi = {
   },
 
   updatePost(postId: string, input: { title?: string; content?: string }) {
-    return request<{ post: PostRecord }>(`/api/campus/posts/${postId}`, {
+    return request<{ post: PostRecord }>(`/api/campus/posts/${encodeURIComponent(postId)}`, {
       method: 'PATCH',
       authIntent: 'write',
       body: JSON.stringify(input),
@@ -371,7 +383,7 @@ export const postsApi = {
   },
 
   markPostSolved(postId: string) {
-    return request<{ post: PostRecord }>(`/api/campus/posts/${postId}/solve`, {
+    return request<{ post: PostRecord }>(`/api/campus/posts/${encodeURIComponent(postId)}/solve`, {
       method: 'POST',
       authIntent: 'write',
     });
@@ -381,8 +393,8 @@ export const postsApi = {
 export const feedApi = {
   getFeed(page: number, pageSize: number) {
     return withOfflineFallback(
-      () => request<FeedResponse>(`/api/campus/feed?page=${page}&pageSize=${pageSize}`),
-      () => offlineCampusContent.getFeed(page, pageSize),
+      () => request<FeedResponse>(`/api/campus/feed?page=${encodeURIComponent(String(page))}&pageSize=${encodeURIComponent(String(pageSize))}`),
+      (offline) => offline.getFeed(page, pageSize),
     );
   },
 };
@@ -398,7 +410,7 @@ export const searchApi = {
   search(query: string) {
     return withOfflineFallback(
       () => request<SearchResponse>(`/api/campus/search?q=${encodeURIComponent(query)}`),
-      () => offlineCampusContent.search(query),
+      (offline) => offline.search(query),
     ).then((result) => {
       const resultCount = result.articles.length + result.posts.length + result.spaces.length;
       trackCampusEvent('campus_search', { query, resultCount, matchStatus: result.matchStatus });
@@ -558,7 +570,7 @@ export const notificationApi = {
   },
 
   markNotificationRead(id: string) {
-    return requestEnvelope<{ notification: NotificationRecord }>(`/api/notification/${id}/read`, {
+    return requestEnvelope<{ notification: NotificationRecord }>(`/api/notification/${encodeURIComponent(id)}/read`, {
       method: 'POST',
       authIntent: 'write',
     });
@@ -566,40 +578,42 @@ export const notificationApi = {
 };
 
 export const ideasApi = {
-  submitRawIdea(input: { rawInput: string; sourceType: string; visibility?: string; allowCollaboration?: boolean }) {
-    return requestEnvelope<any>('/api/ideas', {
+  submitRawIdea(input: CreateIdeaRequest) {
+    return requestEnvelope<IdeaRecord>('/api/ideas', {
       method: 'POST',
       body: JSON.stringify(input),
     });
   },
 
   refineIdea(id: number) {
-    return requestEnvelope<any>(`/api/ideas/${id}/structure`, {
+    return requestEnvelope<RefineIdeaResult>(`/api/ideas/${encodeURIComponent(String(id))}/structure`, {
       method: 'POST',
     });
   },
 
   getIdea(id: number) {
-    return requestEnvelope<any>(`/api/ideas/${id}`);
+    return requestEnvelope<IdeaDetailRecord>(`/api/ideas/${encodeURIComponent(String(id))}`);
   },
 
-  listIdeas(params?: { sort?: string; tag?: string }) {
+  listIdeas(params?: ListIdeasQuery) {
     const q = new URLSearchParams();
     if (params?.sort) q.set('sort', params.sort);
     if (params?.tag) q.set('tag', params.tag);
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    if (params?.offset !== undefined) q.set('offset', String(params.offset));
     const qs = q.toString() ? `?${q.toString()}` : '';
-    return requestEnvelope<{ items: any[] }>(`/api/ideas${qs}`);
+    return requestEnvelope<ListIdeasResponse>(`/api/ideas${qs}`);
   },
 
-  reactToIdea(id: number, type: string) {
-    return requestEnvelope<any>(`/api/ideas/${id}/reactions`, {
+  reactToIdea(id: number, type: IdeaReactionType) {
+    return requestEnvelope<IdeaReactionToggleResult>(`/api/ideas/${encodeURIComponent(String(id))}/reactions`, {
       method: 'POST',
       body: JSON.stringify({ reaction_type: type }),
     });
   },
 
-  respondToIdea(id: number, input: { response_type: string; content: string; linked_idea_id?: number }) {
-    return requestEnvelope<any>(`/api/ideas/${id}/responses`, {
+  respondToIdea(id: number, input: CreateIdeaResponseRequest) {
+    return requestEnvelope<IdeaResponseRecord>(`/api/ideas/${encodeURIComponent(String(id))}/responses`, {
       method: 'POST',
       body: JSON.stringify(input),
     });
@@ -623,18 +637,24 @@ export const api = {
   ...ideasApi,
 };
 
-async function withOfflineFallback<T>(requester: () => Promise<T>, fallback: () => T): Promise<T> {
+type OfflineContent = typeof import('./offlineCampusContent').offlineCampusContent;
+
+async function withOfflineFallback<T>(
+  requester: () => Promise<T>,
+  fallback: (offline: OfflineContent) => T,
+): Promise<T> {
   try {
     return await requester();
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       throw error;
     }
-    return fallback();
+    const { offlineCampusContent } = await import('./offlineCampusContent');
+    return fallback(offlineCampusContent);
   }
 }
 
-function sanitizeBlockedMedia(value: unknown): unknown {
+export function sanitizeBlockedMedia(value: unknown): unknown {
   if (typeof value === 'string') {
     return isBlockedPlaceholderImage(value) ? '/media-placeholder.svg' : value;
   }

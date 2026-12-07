@@ -17,8 +17,11 @@ describe('campus public content offline fallback', () => {
     ]);
 
     expect(spaces.spaces.length).toBeGreaterThanOrEqual(4);
-    expect(feed.items.length).toBeGreaterThanOrEqual(3);
-    expect(feed.hasMore).toBe(false);
+    expect(feed.items.length).toBe(6);
+    expect(feed.hasMore).toBe(true);
+    const tail = await api.getFeed(99, 6);
+    expect(tail.items).toEqual([]);
+    expect(tail.hasMore).toBe(false);
     expect(spaces.spaces.map((item) => item.id)).toContain('food');
     expect(JSON.stringify({ spaces, feed })).not.toMatch(/picsum|fastly\.picsum|fonts\.loli|fonts\.googleapis/);
   });

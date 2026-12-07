@@ -42,14 +42,6 @@ body {
     @apply min-h-8 rounded bg-teal px-3 text-sm font-semibold text-white;
   }
 
-  .token-box {
-    @apply flex min-h-10 w-full items-center gap-2 rounded-md border border-line bg-paper px-3 md:w-80;
-  }
-
-  .token-box input {
-    @apply min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-neutral-400;
-  }
-
   .login-panel {
     @apply w-full max-w-md rounded-md border border-line bg-white p-6 shadow-sm;
   }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, LoaderCircle, Sparkles } from 'lucide-react';
+import { getErrorMessage } from '@dianzi/shared';
 import type { ArticleSummary } from '@/services/api';
 import { articlesApi } from '@/services/api';
 
@@ -50,7 +51,7 @@ export default function AIWritingPanel({
       setDraftTitle(result.draft.title);
       setDraftContent(result.draft.content);
     } catch (err) {
-      setWritingError(err instanceof Error ? err.message : '草稿生成失败，请稍后重试');
+      setWritingError(getErrorMessage(err, '草稿生成失败，请稍后重试'));
     } finally {
       setWritingLoading(false);
     }
@@ -78,7 +79,7 @@ export default function AIWritingPanel({
       setDraftContent('');
       setWritingSuccess('文章已发布，已回到当前空间知识区。');
     } catch (err) {
-      setWritingError(err instanceof Error ? err.message : '文章发布失败，请检查内容后重试');
+      setWritingError(getErrorMessage(err, '文章发布失败，请检查内容后重试'));
     } finally {
       setPublishingArticle(false);
     }

@@ -104,7 +104,13 @@ export default function SearchOverlay() {
           {query && (
             <div className="max-h-[320px] overflow-y-auto px-4 py-3">
               <button
-                type="submit"
+                type="button"
+                onClick={() => {
+                  const value = query.trim();
+                  if (!value) return;
+                  handleRecentClick(value);
+                  setQuery('');
+                }}
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-ink-secondary transition-colors hover:bg-sage-light hover:text-sage"
               >
                 <Search size={14} className="text-ink-muted" />

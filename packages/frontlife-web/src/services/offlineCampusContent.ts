@@ -102,10 +102,22 @@ function articleDetail(article: (typeof seededArticles)[number]): ArticleDetail 
   };
 }
 
-function feedItems(page: number, pageSize: number): FeedResponse {
-  if (page > 1) return { items: [], hasMore: false };
+const MAX_OFFLINE_PAGE_SIZE = 20;
 
-  const items: FrontlifeFeedItem[] = articleSummaries.slice(0, pageSize).map((article) => ({
+function normalizeOfflinePagination(page: number, pageSize: number): { page: number; pageSize: number } {
+  const safePage = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
+  const rawSize = Number.isFinite(pageSize) ? Math.floor(pageSize) : 6;
+  const safePageSize = Math.min(MAX_OFFLINE_PAGE_SIZE, Math.max(1, rawSize));
+  return { page: safePage, pageSize: safePageSize };
+}
+
+function feedItems(page: number, pageSize: number): FeedResponse {
+  const normalized = normalizeOfflinePagination(page, pageSize);
+  const start = (normalized.page - 1) * normalized.pageSize;
+  const end = start + normalized.pageSize;
+  const slice = articleSummaries.slice(start, end);
+
+  const items: FrontlifeFeedItem[] = slice.map((article) => ({
     id: `offline-feed-${article.id}`,
     type: 'article',
     createdAt: article.updatedAt,
@@ -117,7 +129,7 @@ function feedItems(page: number, pageSize: number): FeedResponse {
     helpfulCount: article.helpfulCount,
   }));
 
-  return { items, hasMore: false };
+  return { items, hasMore: end < articleSummaries.length };
 }
 
 function searchLocal(query: string): SearchResponse {

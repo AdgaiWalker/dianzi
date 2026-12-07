@@ -1,6 +1,20 @@
 import { API_ENDPOINTS } from '@dianzi/shared';
 
-const DEFAULT_MODEL = '669cc27692d644298c7142a4c4434101.Ro803ebmEB9VfWxf';
+export const DEFAULT_AI_MODEL = 'glm-4-flash';
+export const DEFAULT_AI_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
+export const DEFAULT_AI_TEMPERATURE = 0.7;
+
+const SAFE_MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
+const ZHIPU_KEY_RE = /^[0-9a-f]{24,}\.[A-Za-z0-9_-]{8,}$/i;
+const PROVIDER_KEY_RE = /^(?:sk|pk|rk|ak|ghp|gho|xoxb|xoxp|AIza)[-_A-Za-z0-9]{6,}$/i;
+const LONG_HEX_SECRET_RE = /[0-9a-f]{32,}/i;
+const CONTROL_OR_SPACE_RE = /[\s\u0000-\u001f\u007f]/;
+
+export interface AiConfig {
+  model: string;
+  baseUrl: string;
+  temperature: number;
+}
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -10,6 +24,70 @@ export interface ChatMessage {
 export interface StreamChunk {
   content: string;
   done: boolean;
+}
+
+export function isApiKeyLike(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^bearer\s+/i.test(trimmed)) return true;
+  if (ZHIPU_KEY_RE.test(trimmed)) return true;
+  if (PROVIDER_KEY_RE.test(trimmed)) return true;
+  if (LONG_HEX_SECRET_RE.test(trimmed)) return true;
+  return false;
+}
+
+export function normalizeModelName(candidate?: unknown): string {
+  if (typeof candidate !== 'string') return DEFAULT_AI_MODEL;
+  const trimmed = candidate.trim();
+  if (!trimmed) return DEFAULT_AI_MODEL;
+  if (CONTROL_OR_SPACE_RE.test(trimmed)) return DEFAULT_AI_MODEL;
+  if (!SAFE_MODEL_NAME_RE.test(trimmed)) return DEFAULT_AI_MODEL;
+  if (isApiKeyLike(trimmed)) return DEFAULT_AI_MODEL;
+  return trimmed;
+}
+
+export function normalizeAiConfig(raw: unknown): AiConfig {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+
+  const model = normalizeModelName(obj.model);
+
+  let baseUrl = DEFAULT_AI_BASE_URL;
+  const rawBaseUrl = obj.base_url ?? obj.baseUrl;
+  if (typeof rawBaseUrl === 'string') {
+    const trimmedUrl = rawBaseUrl.trim();
+    try {
+      const parsed = new URL(trimmedUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        baseUrl = trimmedUrl;
+      }
+    } catch {
+      // keep safe default
+    }
+  }
+
+  let temperature = DEFAULT_AI_TEMPERATURE;
+  if (typeof obj.temperature === 'number' && Number.isFinite(obj.temperature)) {
+    temperature = Math.min(2, Math.max(0, obj.temperature));
+  }
+
+  return { model, baseUrl, temperature };
+}
+
+interface AiChatChoicePayload {
+  choices?: Array<{ message?: { content?: unknown } }>;
+  data?: {
+    choices?: Array<{ message?: { content?: unknown } }>;
+  };
+}
+
+export function extractAiChatContent(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') return '';
+  const record = payload as AiChatChoicePayload;
+  const choices = record.data?.choices ?? record.choices;
+  const content = choices?.[0]?.message?.content;
+  return typeof content === 'string' ? content.trim() : '';
 }
 
 function aiHeaders() {
@@ -39,7 +117,11 @@ export const streamChat = async (
   onChunk: (chunk: StreamChunk) => void,
   options?: { temperature?: number; model?: string }
 ): Promise<void> => {
-  const model = options?.model || DEFAULT_MODEL;
+  const model = normalizeModelName(options?.model);
+  const temperature =
+    typeof options?.temperature === 'number' && Number.isFinite(options.temperature)
+      ? Math.min(2, Math.max(0, options.temperature))
+      : DEFAULT_AI_TEMPERATURE;
 
   const response = await fetch(API_ENDPOINTS.AI_CHAT, {
     method: 'POST',
@@ -49,7 +131,7 @@ export const streamChat = async (
       messages,
       scenario: 'campus_chat',
       stream: true,
-      temperature: options?.temperature ?? 0.7,
+      temperature,
     }),
   });
 
@@ -113,12 +195,12 @@ export const aiSearch = async (
     method: 'POST',
     headers: aiHeaders(),
     body: JSON.stringify({
-      model: DEFAULT_MODEL,
+      model: DEFAULT_AI_MODEL,
       messages: [
         {
           role: 'system',
           content:
-            '你是盘根校园的 AI 助手，专门帮助大学生解答校园生活问题。回答要简洁、实用、口语化，像学长学姐在群里回答问题一样自然。如果用户问题涉及校园具体信息但你不知道，请诚实说明，不要编造。',
+            '你是点子校园的 AI 助手，专门帮助大学生解答校园生活问题。回答要简洁、实用、口语化，像学长学姐在群里回答问题一样自然。如果用户问题涉及校园具体信息但你不知道，请诚实说明，不要编造。',
         },
         {
           role: 'user',
@@ -135,11 +217,8 @@ export const aiSearch = async (
     throw new Error(`AI 搜索不可用 (${response.status})`);
   }
 
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-
-  const answer = data.choices?.[0]?.message?.content?.trim() || '';
+  const data = (await response.json()) as unknown;
+  const answer = extractAiChatContent(data);
 
   if (!answer) {
     throw new Error('AI 返回空结果');
@@ -155,7 +234,7 @@ export const generateSummary = async (content: string): Promise<string> => {
     method: 'POST',
     headers: aiHeaders(),
     body: JSON.stringify({
-      model: DEFAULT_MODEL,
+      model: DEFAULT_AI_MODEL,
       messages: [
         {
           role: 'system',
@@ -177,11 +256,8 @@ export const generateSummary = async (content: string): Promise<string> => {
     throw new Error(`AI 摘要不可用 (${response.status})`);
   }
 
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-
-  return data.choices?.[0]?.message?.content?.trim() || '';
+  const data = (await response.json()) as unknown;
+  return extractAiChatContent(data);
 };
 
 // ===== 4. AI 对话式写作（引导式提问 + 排版） =====
@@ -197,7 +273,7 @@ export const generateWritingReply = async (
   const messages: ChatMessage[] = [
     {
       role: 'system',
-      content: `你是盘根校园的写作助手，帮助用户把零散的想法整理成结构清晰的文章。
+      content: `你是点子校园的写作助手，帮助用户把零散的想法整理成结构清晰的文章。
 
 工作方式：
 1. 先了解用户想分享什么（通过提问）
@@ -223,7 +299,7 @@ export const generateWritingReply = async (
     method: 'POST',
     headers: aiHeaders(),
     body: JSON.stringify({
-      model: DEFAULT_MODEL,
+      model: DEFAULT_AI_MODEL,
       messages,
       scenario: 'campus_write',
       temperature: 0.7,
@@ -235,9 +311,6 @@ export const generateWritingReply = async (
     throw new Error(`AI 写作助手不可用 (${response.status})`);
   }
 
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-
-  return data.choices?.[0]?.message?.content?.trim() || '';
+  const data = (await response.json()) as unknown;
+  return extractAiChatContent(data);
 };

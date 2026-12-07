@@ -1,6 +1,6 @@
 ﻿import { useCallback, useState } from "react";
 import { Ban, CheckCircle2 } from "lucide-react";
-import type { AdminUserRecord, IdentityUser, PlatformRole } from "@dianzi/shared";
+import { getErrorMessage, type AdminUserRecord, type IdentityUser, type PlatformRole } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { Pagination } from "../components/Pagination";
@@ -29,7 +29,7 @@ export function UsersPage({ site, token, currentUser }: PageProps & { currentUse
       setMessage("用户角色已更新");
       resource.refresh();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "用户角色更新失败");
+      setMessage(getErrorMessage(err, "用户角色更新失败"));
     }
   };
 
@@ -40,7 +40,7 @@ export function UsersPage({ site, token, currentUser }: PageProps & { currentUse
       setMessage(user.disabled ? "用户已启用" : "用户已禁用");
       resource.refresh();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "用户状态更新失败");
+      setMessage(getErrorMessage(err, "用户状态更新失败"));
     }
   };
 

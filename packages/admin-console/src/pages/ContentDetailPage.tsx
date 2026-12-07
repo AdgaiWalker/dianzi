@@ -1,7 +1,7 @@
 ﻿import { useCallback, useState } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router-dom";
 import { ArrowUpCircle, CheckCircle2, Play, XCircle } from "lucide-react";
-import type { AdminCampusArticleDetail } from "@dianzi/shared";
+import { getErrorMessage, type AdminCampusArticleDetail } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { useApiResource } from "../components/useApiResource";
@@ -57,7 +57,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
       setMessage("内容状态已更新");
       compassResource.refresh();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "状态更新失败");
+      setMessage(getErrorMessage(err, "状态更新失败"));
     }
   };
 
@@ -68,7 +68,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
       setMessage("内容已提交审核");
       compassResource.refresh();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "提交审核失败");
+      setMessage(getErrorMessage(err, "提交审核失败"));
     }
   };
 

@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef } from 'react';
 import type { ComponentType, SVGProps } from 'react';
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { ArrowRight, Pause, Play, RotateCcw } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import {
+  createInitialOpeningState,
+  deriveOpeningView,
+  reduceOpeningState
+} from '../lib/animationState';
 import { buildFragments } from '../lib/fragments';
-import { getStage, timeline, totalDuration, type StageId } from '../lib/timeline';
+import { timeline, type StageId } from '../lib/timeline';
 
 const stageClass: Record<StageId, string> = {
   paper: 'stage-paper',
@@ -18,66 +23,93 @@ const stageClass: Record<StageId, string> = {
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
 
+const ArrowRightIcon = ArrowRight as unknown as IconComponent;
 const PauseIcon = Pause as unknown as IconComponent;
 const PlayIcon = Play as unknown as IconComponent;
 const RotateCcwIcon = RotateCcw as unknown as IconComponent;
 
-export function OpeningAnimation() {
+const TICK_MS = 80;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export interface OpeningAnimationProps {
+  appUrl?: string;
+}
+
+export function OpeningAnimation({
+  appUrl = import.meta.env.VITE_APP_URL || '/app'
+}: OpeningAnimationProps = {}) {
   const fragments = useMemo(() => buildFragments(), []);
-  const [runId, setRunId] = useState(0);
-  const [startedAt, setStartedAt] = useState(() => Date.now());
-  const [elapsed, setElapsed] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [impactDot, setImpactDot] = useState(false);
+  const [state, dispatch] = useReducer(
+    reduceOpeningState,
+    undefined,
+    () => createInitialOpeningState(prefersReducedMotion())
+  );
+  const lastTickAtRef = useRef<number>(Date.now());
+
+  const view = deriveOpeningView(state);
 
   useEffect(() => {
-    if (paused) return undefined;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined;
+    }
 
-    const syncElapsed = () => {
-      setElapsed(Math.min(Date.now() - startedAt, totalDuration));
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = (event: MediaQueryListEvent) => {
+      dispatch({ type: 'setReducedMotion', reducedMotion: event.matches });
     };
 
-    syncElapsed();
-    const timer = window.setInterval(syncElapsed, 80);
-    return () => window.clearInterval(timer);
-  }, [paused, startedAt]);
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+
+    return undefined;
+  }, []);
 
   useEffect(() => {
-    setImpactDot(false);
-    const impactTimer = window.setTimeout(() => {
-      setImpactDot(true);
-      window.setTimeout(() => setImpactDot(false), 200);
-    }, 5500);
+    if (!view.shouldRunTimer) return undefined;
 
-    return () => window.clearTimeout(impactTimer);
-  }, [runId]);
+    lastTickAtRef.current = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const dt = Math.max(0, now - lastTickAtRef.current);
+      lastTickAtRef.current = now;
+      dispatch({ type: 'tick', dt });
+    }, TICK_MS);
 
-  const activeStage = getStage(elapsed);
-  const progress = Math.min(elapsed / totalDuration, 1);
+    return () => window.clearInterval(timer);
+  }, [view.shouldRunTimer, state.runId]);
 
   const replay = () => {
-    setStartedAt(Date.now());
-    setElapsed(0);
-    setPaused(false);
-    setImpactDot(false);
-    setRunId((value) => value + 1);
+    lastTickAtRef.current = Date.now();
+    dispatch({ type: 'replay' });
   };
 
   const togglePaused = () => {
-    if (paused) {
-      setStartedAt(Date.now() - elapsed);
-      setPaused(false);
-      return;
-    }
-
-    setPaused(true);
+    lastTickAtRef.current = Date.now();
+    dispatch({ type: 'togglePause' });
   };
+
+  const sectionClasses = [
+    'opening',
+    stageClass[view.activeStage.id],
+    state.paused ? 'is-paused' : '',
+    state.reducedMotion ? 'is-reduced-motion' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <section
-      key={runId}
-      className={`opening ${stageClass[activeStage.id]}`}
-      style={{ '--progress': progress } as React.CSSProperties}
+      key={state.runId}
+      className={sectionClasses}
+      style={{ '--progress': view.progress } as React.CSSProperties}
     >
       <div className="opening__paper" aria-hidden="true" />
       <div className="opening__backlight" aria-hidden="true" />
@@ -93,7 +125,7 @@ export function OpeningAnimation() {
         <div className="pressure-field__point" />
       </div>
 
-      {impactDot && <div className="impact-dot" aria-hidden="true" />}
+      {view.impactDot && <div className="impact-dot" aria-hidden="true" />}
 
       <div className="burst-cloud" aria-hidden="true">
         {fragments.map((fragment) => (
@@ -164,6 +196,9 @@ export function OpeningAnimation() {
           <a href="#mission">使命</a>
           <a href="#method">方法</a>
           <a href="#preview">预览</a>
+          <a className="chrome-cta" href={appUrl}>
+            进入应用
+          </a>
         </nav>
       </div>
 
@@ -171,6 +206,12 @@ export function OpeningAnimation() {
         <p>创意，从一个点子开始。</p>
         <h1>把模糊想法，推进到真实下一步。</h1>
         <span>AI 整理问题、需求和风险，人给出试用、协作与资源回应。</span>
+        <div className="opening__actions">
+          <a className="opening__cta" href={appUrl}>
+            进入点子社区
+            <ArrowRightIcon size={16} strokeWidth={1.8} />
+          </a>
+        </div>
       </div>
 
       <div className="opening__controls">
@@ -178,17 +219,22 @@ export function OpeningAnimation() {
           <RotateCcwIcon size={17} strokeWidth={1.6} />
           重播
         </button>
-        <button type="button" onClick={togglePaused} aria-label="暂停或继续开场动画">
-          {paused ? <PlayIcon size={17} strokeWidth={1.6} /> : <PauseIcon size={17} strokeWidth={1.6} />}
-          {paused ? '继续' : '暂停'}
+        <button
+          type="button"
+          onClick={togglePaused}
+          disabled={state.reducedMotion}
+          aria-label="暂停或继续开场动画"
+        >
+          {state.paused ? <PlayIcon size={17} strokeWidth={1.6} /> : <PauseIcon size={17} strokeWidth={1.6} />}
+          {state.paused ? '继续' : '暂停'}
         </button>
       </div>
 
-      <div className="stage-meter" aria-label={`当前阶段：${activeStage.label}`}>
+      <div className="stage-meter" aria-label={`当前阶段：${view.activeStage.label}`}>
         {timeline.map((stage) => (
           <span
             key={stage.id}
-            className={stage.id === activeStage.id ? 'stage-meter__item is-active' : 'stage-meter__item'}
+            className={stage.id === view.activeStage.id ? 'stage-meter__item is-active' : 'stage-meter__item'}
           >
             {stage.label}
           </span>

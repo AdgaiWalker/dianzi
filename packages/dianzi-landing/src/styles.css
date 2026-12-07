@@ -1,7 +1,3 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
 :root {
   color: #1A1816;
   background: #F5F0E8;
@@ -69,7 +65,7 @@ main {
   z-index: -4;
   background:
     linear-gradient(120deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 44%),
-    url("/materials/paper-texture.png") center / cover,
+    url("/materials/paper-texture.jpg") center / cover,
     var(--paper);
   transform: scale(1.02);
   filter: saturate(0.72) contrast(0.84) brightness(1.03);
@@ -912,6 +908,76 @@ main {
     height: 38px;
     padding: 0 12px;
   }
+}
+
+.opening.is-paused,
+.opening.is-paused *,
+.opening.is-paused *::before,
+.opening.is-paused *::after {
+  animation-play-state: paused !important;
+}
+
+.opening.is-reduced-motion *,
+.opening.is-reduced-motion *::before,
+.opening.is-reduced-motion *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+.opening.is-reduced-motion .opening__paper,
+.opening.is-reduced-motion .opening__logo,
+.opening.is-reduced-motion .opening__chrome,
+.opening.is-reduced-motion .opening__statement {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.opening.is-reduced-motion .brush,
+.opening.is-reduced-motion .pressure-field,
+.opening.is-reduced-motion .burst-cloud,
+.opening.is-reduced-motion .return-system,
+.opening.is-reduced-motion .through-field,
+.opening.is-reduced-motion .stage-meter {
+  display: none;
+}
+
+.chrome-cta {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper) !important;
+  font-size: 13px;
+  font-weight: 500;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.chrome-cta:hover {
+  opacity: 0.88;
+  transform: translateY(-1px);
+}
+
+.opening__actions {
+  margin-top: 18px;
+}
+
+.opening__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 600;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.opening__cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(26, 24, 22, 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {

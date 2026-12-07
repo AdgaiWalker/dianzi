@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, ChevronDown, CircleHelp, ExternalLink, MessageCircle, PenLine, Search, Sparkles } from 'lucide-react';
+import { getErrorMessage } from '@dianzi/shared';
 import { EmptyState, ErrorState, LoadingState } from '@/components/LoadingState';
 import { api, type SearchResponse } from '@/services/api';
 import { trackCampusEvent } from '@/services/analyticsService';
@@ -35,7 +36,7 @@ export default function SearchResultPage() {
         if (!cancelled) setSearchResult(result);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '搜索失败');
+        if (!cancelled) setError(getErrorMessage(err, '搜索失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -81,7 +82,7 @@ export default function SearchResultPage() {
         });
       } catch (err) {
         if (!cancelled) {
-          setAiAnswer(err instanceof Error ? err.message : 'AI 回答生成失败');
+          setAiAnswer(getErrorMessage(err, 'AI 回答生成失败'));
         }
       } finally {
         if (!cancelled) setAiLoading(false);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getErrorMessage } from '@dianzi/shared';
 import type { PostRecord } from '@/services/api';
 import { postsApi } from '@/services/api';
 
@@ -30,7 +31,7 @@ export default function PostDetailModal({ post, userId: _userId, token, onClose,
       onPostUpdate(updatedPost);
       setReplyContent('');
     } catch (err) {
-      setReplyError(err instanceof Error ? err.message : '回复失败，请稍后重试');
+      setReplyError(getErrorMessage(err, '回复失败，请稍后重试'));
     }
   };
 

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getErrorMessage } from '@dianzi/shared';
 import { api, type ArticleDetail } from '@/services/api';
 
 interface UseArticleActionsInput {
@@ -39,7 +40,7 @@ export function useArticleActions({ article, setArticle, token, navigateToLogin 
       setHelpfulDone(true);
       setMessage('已确认有帮助');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '确认失败，请稍后重试。');
+      setActionError(getErrorMessage(err, '确认失败，请稍后重试。'));
     }
   };
 
@@ -58,7 +59,7 @@ export function useArticleActions({ article, setArticle, token, navigateToLogin 
       setChangeOpen(false);
       setMessage('变化反馈已提交');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '变化反馈提交失败，请稍后重试。');
+      setActionError(getErrorMessage(err, '变化反馈提交失败，请稍后重试。'));
     }
   };
 
@@ -76,7 +77,7 @@ export function useArticleActions({ article, setArticle, token, navigateToLogin 
       setReportOpen(false);
       setMessage('举报已提交');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '举报提交失败，请稍后重试。');
+      setActionError(getErrorMessage(err, '举报提交失败，请稍后重试。'));
     }
   };
 
@@ -88,7 +89,7 @@ export function useArticleActions({ article, setArticle, token, navigateToLogin 
       await api.favorite({ targetType: 'article', targetId: article.id });
       setMessage('已收藏');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '收藏失败，请稍后重试。');
+      setActionError(getErrorMessage(err, '收藏失败，请稍后重试。'));
     }
   };
 
@@ -100,7 +101,7 @@ export function useArticleActions({ article, setArticle, token, navigateToLogin 
       setArticle({ ...article, changedCount: 0, changeNotes: [] });
       setMessage('已确认内容更新，变化标记已解除');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '解除变化标记失败');
+      setActionError(getErrorMessage(err, '解除变化标记失败'));
     }
   };
 
@@ -139,7 +140,7 @@ export function useArticleActions({ article, setArticle, token, navigateToLogin 
       cancelEdit();
       setMessage('文章已更新');
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : '更新失败，请稍后重试');
+      setEditError(getErrorMessage(err, '更新失败，请稍后重试'));
     } finally {
       setEditSubmitting(false);
     }

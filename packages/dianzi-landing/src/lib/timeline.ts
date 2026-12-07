@@ -28,12 +28,23 @@ export const timeline: StageDefinition[] = [
 
 export const totalDuration = 10000;
 
+export function clampElapsed(elapsed: number): number {
+  if (!Number.isFinite(elapsed)) {
+    return elapsed === Infinity ? totalDuration : 0;
+  }
+  return Math.min(Math.max(elapsed, 0), totalDuration);
+}
+
+export function getStageIndex(stageId: StageId): number {
+  return timeline.findIndex((stage) => stage.id === stageId);
+}
+
 export function getStage(elapsed: number): StageDefinition {
-  const normalized = Math.min(Math.max(elapsed, 0), totalDuration);
-  return (
-    timeline
-      .slice()
-      .reverse()
-      .find((stage) => normalized >= stage.startsAt) ?? timeline[0]
-  );
+  const normalized = clampElapsed(elapsed);
+  for (let i = timeline.length - 1; i >= 0; i -= 1) {
+    if (normalized >= timeline[i].startsAt) {
+      return timeline[i];
+    }
+  }
+  return timeline[0];
 }

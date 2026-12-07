@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { Suspense, lazy, useState, type FormEvent } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import {
   BarChart3,
@@ -15,23 +15,24 @@ import {
   UserX,
   Users,
 } from "lucide-react";
-import type { SiteContext } from "@dianzi/shared";
+import { getErrorMessage, type SiteContext } from "@dianzi/shared";
 import { readSession, isAdminRole } from "./lib/session";
-import { Dashboard } from "./pages/Dashboard";
-import { ReviewQueue } from "./pages/ReviewQueue";
-import { UsersPage } from "./pages/UsersPage";
-import { ContentPage } from "./pages/ContentPage";
-import { CompliancePage } from "./pages/CompliancePage";
-import { AnalyticsPage } from "./pages/AnalyticsPage";
-import { ReviewDetail } from "./pages/ReviewDetail";
-import { FlagsPage } from "./pages/FlagsPage";
-import { ContentDetailPage } from "./pages/ContentDetailPage";
-import { AuditPage } from "./pages/AuditPage";
-import { DeliveryPage } from "./pages/DeliveryPage";
-import { ConfigPage } from "./pages/ConfigPage";
-import { BillingPage } from "./pages/BillingPage";
 import type { AdminSession } from "./types";
 import { loginAdmin } from "./services/api";
+
+const Dashboard = lazy(() => import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })));
+const ReviewQueue = lazy(() => import("./pages/ReviewQueue").then((m) => ({ default: m.ReviewQueue })));
+const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
+const ContentPage = lazy(() => import("./pages/ContentPage").then((m) => ({ default: m.ContentPage })));
+const CompliancePage = lazy(() => import("./pages/CompliancePage").then((m) => ({ default: m.CompliancePage })));
+const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })));
+const ReviewDetail = lazy(() => import("./pages/ReviewDetail").then((m) => ({ default: m.ReviewDetail })));
+const FlagsPage = lazy(() => import("./pages/FlagsPage").then((m) => ({ default: m.FlagsPage })));
+const ContentDetailPage = lazy(() => import("./pages/ContentDetailPage").then((m) => ({ default: m.ContentDetailPage })));
+const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
+const DeliveryPage = lazy(() => import("./pages/DeliveryPage").then((m) => ({ default: m.DeliveryPage })));
+const ConfigPage = lazy(() => import("./pages/ConfigPage").then((m) => ({ default: m.ConfigPage })));
+const BillingPage = lazy(() => import("./pages/BillingPage").then((m) => ({ default: m.BillingPage })));
 
 const navItems = [
   { to: "/", label: "总览", icon: LayoutDashboard },
@@ -140,21 +141,23 @@ export default function App() {
         </header>
 
         <main className="px-4 py-6 md:px-6">
-          <Routes>
-            <Route path="/" element={<Dashboard site={effectiveSite} token={session.token} />} />
-            <Route path="/review" element={<ReviewQueue site={effectiveSite} token={session.token} />} />
-            <Route path="/review/:id" element={<ReviewDetail site={effectiveSite} token={session.token} />} />
-            <Route path="/users" element={<UsersPage site={effectiveSite} token={session.token} currentUser={session.user} />} />
-            <Route path="/content" element={<ContentPage site={effectiveSite} token={session.token} />} />
-            <Route path="/content/:id" element={<ContentDetailPage site={effectiveSite} token={session.token} />} />
-            <Route path="/compliance" element={<CompliancePage site={effectiveSite} token={session.token} />} />
-            <Route path="/flags" element={<FlagsPage site={effectiveSite} token={session.token} />} />
-            <Route path="/audit" element={<AuditPage site={effectiveSite} token={session.token} />} />
-            <Route path="/deliveries" element={<DeliveryPage site={effectiveSite} token={session.token} />} />
-            <Route path="/config" element={<ConfigPage site={effectiveSite} token={session.token} />} />
-            <Route path="/analytics" element={<AnalyticsPage site={effectiveSite} token={session.token} />} />
-            <Route path="/billing" element={<BillingPage site={effectiveSite} token={session.token} />} />
-          </Routes>
+          <Suspense fallback={<div className="state-block">正在加载页面…</div>}>
+            <Routes>
+              <Route path="/" element={<Dashboard site={effectiveSite} token={session.token} />} />
+              <Route path="/review" element={<ReviewQueue site={effectiveSite} token={session.token} />} />
+              <Route path="/review/:id" element={<ReviewDetail site={effectiveSite} token={session.token} />} />
+              <Route path="/users" element={<UsersPage site={effectiveSite} token={session.token} currentUser={session.user} />} />
+              <Route path="/content" element={<ContentPage site={effectiveSite} token={session.token} />} />
+              <Route path="/content/:id" element={<ContentDetailPage site={effectiveSite} token={session.token} />} />
+              <Route path="/compliance" element={<CompliancePage site={effectiveSite} token={session.token} />} />
+              <Route path="/flags" element={<FlagsPage site={effectiveSite} token={session.token} />} />
+              <Route path="/audit" element={<AuditPage site={effectiveSite} token={session.token} />} />
+              <Route path="/deliveries" element={<DeliveryPage site={effectiveSite} token={session.token} />} />
+              <Route path="/config" element={<ConfigPage site={effectiveSite} token={session.token} />} />
+              <Route path="/analytics" element={<AnalyticsPage site={effectiveSite} token={session.token} />} />
+              <Route path="/billing" element={<BillingPage site={effectiveSite} token={session.token} />} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
     </div>
@@ -181,7 +184,7 @@ function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => void }) {
       }
       onLogin(session);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "登录失败，请稍后重试");
+      setError(getErrorMessage(err, "登录失败，请稍后重试"));
     } finally {
       setLoading(false);
     }

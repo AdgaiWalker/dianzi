@@ -2,16 +2,22 @@ import type { IdentityUser } from "@dianzi/shared";
 import { isGlobalLevel } from "@dianzi/shared";
 import type { AdminSession } from "../types";
 
-export function readSession(): AdminSession | null {
-  const raw = localStorage.getItem("admin_session");
+export function parseAdminSession(raw: string | null): AdminSession | null {
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw) as AdminSession;
-    return parsed?.token && isIdentityUser(parsed.user) && isAdminRole(parsed.user.role) ? parsed : null;
+    const parsed = JSON.parse(raw) as Partial<AdminSession> | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (typeof parsed.token !== "string" || parsed.token.trim().length === 0) return null;
+    if (!isIdentityUser(parsed.user) || !isAdminRole(parsed.user.role)) return null;
+    return { token: parsed.token, user: parsed.user };
   } catch {
     return null;
   }
+}
+
+export function readSession(): AdminSession | null {
+  return parseAdminSession(localStorage.getItem("admin_session"));
 }
 
 export function isIdentityUser(value: unknown): value is IdentityUser {

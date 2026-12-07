@@ -1,6 +1,6 @@
 ﻿import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { CheckCircle2, Download, FilePlus2, XCircle } from "lucide-react";
-import type { LegalDocumentRecord, LegalDocumentType } from "@dianzi/shared";
+import { getErrorMessage, type LegalDocumentRecord, type LegalDocumentType } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { Pagination } from "../components/Pagination";
@@ -63,7 +63,7 @@ export function CompliancePage({ site, token }: PageProps) {
       setExportDownloadUrl(URL.createObjectURL(blob));
       setActionMessage("数据导出已生成");
     } catch (err) {
-      setActionMessage(err instanceof Error ? err.message : "数据导出失败");
+      setActionMessage(getErrorMessage(err, "数据导出失败"));
     }
   };
 
@@ -174,7 +174,7 @@ function LegalDocumentsPanel({
       setMessage("法律文档已发布");
       onChanged();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "法律文档保存失败");
+      setMessage(getErrorMessage(err, "法律文档保存失败"));
     }
   };
 
@@ -185,7 +185,7 @@ function LegalDocumentsPanel({
       setMessage(document.status === "archived" ? "法律文档已发布" : "法律文档已归档");
       onChanged();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "法律文档状态更新失败");
+      setMessage(getErrorMessage(err, "法律文档状态更新失败"));
     }
   };
 

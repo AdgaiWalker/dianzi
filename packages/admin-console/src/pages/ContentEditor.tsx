@@ -1,6 +1,6 @@
 ﻿import { useState, type FormEvent } from "react";
 import { CheckCircle2 } from "lucide-react";
-import type { CompassContentRecord, CompassContentType, Domain, CreateContentRequest } from "@dianzi/shared";
+import { getErrorMessage, type CompassContentRecord, type CompassContentType, type Domain, type CreateContentRequest } from "@dianzi/shared";
 import { createCompassContent, updateCompassContent } from "../services/api";
 import type { PageProps } from "../types";
 
@@ -57,7 +57,7 @@ export function ContentEditor({
       }
       onSaved();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "内容保存失败");
+      setMessage(getErrorMessage(err, "内容保存失败"));
     } finally {
       setSaving(false);
     }

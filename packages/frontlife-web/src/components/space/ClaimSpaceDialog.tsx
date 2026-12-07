@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HandMetal } from 'lucide-react';
+import { getErrorMessage } from '@dianzi/shared';
 import { spacesApi } from '@/services/api';
 
 interface ClaimSpaceDialogProps {
@@ -26,7 +27,7 @@ export default function ClaimSpaceDialog({ spaceId, onClose, onSuccess }: ClaimS
       onClose();
       onSuccess('认领申请已提交，请等待审核。');
     } catch (err) {
-      setClaimError(err instanceof Error ? err.message : '认领申请提交失败，请稍后重试。');
+      setClaimError(getErrorMessage(err, '认领申请提交失败，请稍后重试。'));
     } finally {
       setClaimSubmitting(false);
     }

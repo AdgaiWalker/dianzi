@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getErrorMessage } from '@dianzi/shared';
 import { api, type ArticleDetail, type ArticleSummary } from '@/services/api';
 
 export function useArticleDetail(id: string | undefined, reloadKey: number) {
@@ -37,7 +38,7 @@ export function useArticleDetail(id: string | undefined, reloadKey: number) {
       })
       .catch((err) => {
         if (!cancelled && requestIdRef.current === requestId) {
-          setError(err instanceof Error ? err.message : '文章加载失败');
+          setError(getErrorMessage(err, '文章加载失败'));
         }
       })
       .finally(() => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ProfileResponse } from '@dianzi/shared';
+import { getErrorMessage, type ProfileResponse } from '@dianzi/shared';
 import { api } from '@/services/api';
 import { useUIStore } from '@/store/useUIStore';
 
@@ -38,7 +38,7 @@ export function useProfileData(token: string | null) {
       })
       .catch((err) => {
         if (!cancelled && requestIdRef.current === requestId) {
-          setError(err instanceof Error ? err.message : '个人页加载失败');
+          setError(getErrorMessage(err, '个人页加载失败'));
         }
       })
       .finally(() => {

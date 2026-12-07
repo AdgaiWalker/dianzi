@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { BookOpen, HandMetal } from 'lucide-react';
+import { getErrorMessage } from '@dianzi/shared';
 import { EmptyState, ErrorState, LoadingState } from '@/components/LoadingState';
 import { spacesApi, postsApi, type ArticleSummary, type PostRecord, type SpaceSummary } from '@/services/api';
 import { useUserStore } from '@/store/useUserStore';
@@ -40,7 +41,7 @@ export default function SpacePage() {
         setPosts(postsResult.posts);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '空间加载失败');
+        if (!cancelled) setError(getErrorMessage(err, '空间加载失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

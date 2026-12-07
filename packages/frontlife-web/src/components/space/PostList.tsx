@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Flag, LoaderCircle, MessageCircle, Pencil } from 'lucide-react';
+import { getErrorMessage } from '@dianzi/shared';
 import { EmptyState } from '@/components/LoadingState';
 import type { PostRecord } from '@/services/api';
 import { postsApi, moderationApi } from '@/services/api';
@@ -69,7 +70,7 @@ export default function PostList({
       setPostContent('');
       onMessage('已发布');
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : '发布失败，请稍后重试');
+      setPostError(getErrorMessage(err, '发布失败，请稍后重试'));
     } finally {
       setPostSubmitting(false);
     }
@@ -88,7 +89,7 @@ export default function PostList({
       setReportReason('');
       onMessage('举报已提交');
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : '举报提交失败，请稍后重试。');
+      setPostError(getErrorMessage(err, '举报提交失败，请稍后重试。'));
     }
   };
 
@@ -121,7 +122,7 @@ export default function PostList({
       cancelEditPost();
       onMessage('帖子已更新');
     } catch (err) {
-      setEditPostError(err instanceof Error ? err.message : '更新失败，请稍后重试');
+      setEditPostError(getErrorMessage(err, '更新失败，请稍后重试'));
     } finally {
       setEditPostSubmitting(false);
     }

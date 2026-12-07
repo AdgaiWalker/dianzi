@@ -1,22 +1,23 @@
+import { Suspense, lazy, useEffect, type ReactElement } from 'react';
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
-import type { ReactElement } from 'react';
-import { useEffect } from 'react';
 import ErrorBoundary from './components/ErrorBoundary';
+import { LoadingState } from './components/LoadingState';
 import PageLayout from './components/layout/PageLayout';
 import SearchOverlay from './components/SearchOverlay';
 import { api, initApi } from './services/api';
 import { useUserStore } from './store/useUserStore';
+import HomePage from './pages/HomePage';
 
 // 在组件外部初始化 API token 注入，之后每次请求自动从 store 取 token
 initApi(() => useUserStore.getState().token);
-import HomePage from './pages/HomePage';
-import SearchResultPage from './pages/SearchResultPage';
-import ExplorePage from './pages/ExplorePage';
-import SpacePage from './pages/SpacePage';
-import ArticlePage from './pages/ArticlePage';
-import ProfilePage from './pages/ProfilePage';
-import LoginPage from './pages/LoginPage';
-import LegalDocumentPage from './pages/LegalDocumentPage';
+
+const SearchResultPage = lazy(() => import('./pages/SearchResultPage'));
+const ExplorePage = lazy(() => import('./pages/ExplorePage'));
+const SpacePage = lazy(() => import('./pages/SpacePage'));
+const ArticlePage = lazy(() => import('./pages/ArticlePage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const LegalDocumentPage = lazy(() => import('./pages/LegalDocumentPage'));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -27,7 +28,11 @@ function ScrollToTop() {
 }
 
 function page(element: ReactElement) {
-  return <ErrorBoundary>{element}</ErrorBoundary>;
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<LoadingState label="正在加载页面..." />}>{element}</Suspense>
+    </ErrorBoundary>
+  );
 }
 
 export default function App() {
@@ -56,7 +61,7 @@ export default function App() {
       <SearchOverlay />
       <PageLayout>
         <Routes>
-          <Route path="/" element={page(<HomePage />)} />
+          <Route path="/" element={<ErrorBoundary><HomePage /></ErrorBoundary>} />
           <Route path="/search" element={page(<SearchResultPage />)} />
           <Route path="/explore" element={page(<ExplorePage />)} />
           <Route path="/space/:id" element={page(<SpacePage />)} />

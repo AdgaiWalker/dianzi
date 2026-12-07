@@ -1,57 +1,25 @@
 # DIANZI Landing
 
-DIANZI 官网落地页原型。首屏以“纸张背面视角”为起点，按 8 个阶段完成从毛笔触纸、信息爆发、视角穿透、碎片回流到 Logo 成形的品牌开场动画。
+DIANZI 点子官网落地页。首屏以“纸张背面视角”为起点，按 8 个阶段完成从毛笔触纸、信息爆发、视角穿透、碎片回流到 Logo 成形的品牌开场动画，并提供直达应用社区的入口 CTA。
 
 ## 技术栈
 
-- React 18
-- TypeScript
-- Vite
-- Tailwind CSS v3
+- React 18 + TypeScript
+- Vite 6 + 纯原生 CSS（零冗余框架开销）
 - lucide-react
+- Vitest + fast-check（动画状态机与时间轴属性测试）
 
-## 启动方式
+## 启动与验证
 
 在仓库根目录执行：
 
 ```bash
-$env:CI="true"; pnpm install
 pnpm --filter @dianzi/landing dev
-```
-
-默认预览地址：
-
-```text
-http://localhost:3003/
-```
-
-构建检查：
-
-```bash
+pnpm --filter @dianzi/landing typecheck
+pnpm --filter @dianzi/landing test
 pnpm --filter @dianzi/landing build
 ```
 
-## 文件结构
+默认预览地址：`http://localhost:3003/`
 
-```text
-packages/dianzi-landing/
-├── public/materials/          # 视觉素材
-├── src/components/            # 品牌 Logo 与开场动画组件
-├── src/lib/                   # 时间轴与碎片数据
-├── src/App.tsx                # 页面结构
-├── src/main.tsx               # 入口
-├── src/styles.css             # Tailwind 与核心动画样式
-├── MATERIALS.md               # 素材清单
-├── VERSION.md                 # 版本记录
-└── README.md
-```
-
-## 素材放置位置
-
-所有项目内引用素材统一放在：
-
-```text
-packages/dianzi-landing/public/materials/
-```
-
-当前页面会读取 `paper-texture.png`、`dianzi-icon.jpg`、`dianzi-logo.png` 和 `dianzi-opening-storyboard.png`。
+应用入口链接可通过环境变量 `VITE_APP_URL` 配置（默认 `/app`）。
