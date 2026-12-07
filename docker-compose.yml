@@ -5,11 +5,11 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      POSTGRES_DB: northstar
+      POSTGRES_DB: dianzi
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dianzi"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -42,6 +42,7 @@ services:
     ports:
       - "3001:3001"
       - "3002:3002"
+      - "3003:3003"
 
 volumes:
   pgdata:

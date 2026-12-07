@@ -1,7 +1,10 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
-echo "=== NorthStar 部署脚本 ==="
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="${APP_DIR:-$SCRIPT_DIR}"
+
+echo "=== DIANZI (点子) 部署脚本 ==="
 
 if [ -z "${POSTGRES_PASSWORD:-}" ]; then
     echo "请先设置 POSTGRES_PASSWORD 环境变量"
@@ -13,31 +16,27 @@ if [ -z "${JWT_SECRET:-}" ]; then
     exit 1
 fi
 
-export DATABASE_URL="${DATABASE_URL:-postgres://postgres:${POSTGRES_PASSWORD}@db:5432/northstar}"
+export DATABASE_URL="${DATABASE_URL:-postgres://postgres:${POSTGRES_PASSWORD}@db:5432/dianzi}"
 
-# 1. 安装 pnpm（如果没有）
-if ! command -v pnpm &> /dev/null; then
-    echo "安装 pnpm..."
-    npm install -g pnpm
-fi
+cd "$APP_DIR"
 
-# 2. 安装依赖
-echo "安装项目依赖..."
-cd /opt/northstar
-pnpm install --frozen-lockfile || pnpm install
-
-# 3. 启动 Docker Compose（镜像构建会完成服务端类型检查、校园端和后台构建）
-echo "启动服务..."
-cd /opt/northstar
+echo "启动 Docker Compose 服务..."
 docker compose up -d --build
 
-# 4. 等待数据库就绪并推送 schema
-echo "等待数据库启动..."
-sleep 5
+echo "等待数据库就绪..."
+for _ in $(seq 1 30); do
+    if docker compose exec -T db pg_isready -U postgres -d dianzi >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
 
 echo "推送数据库 schema..."
-docker compose exec app npx drizzle-kit push || echo "Schema push 需要手动执行"
+docker compose exec -T app pnpm db:push --force || echo "Schema push 需要手动执行"
 
+HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'localhost')"
 echo "=== 部署完成 ==="
-echo "校园站: http://$(hostname -I | awk '{print $1}'):3001"
-echo "API: http://$(hostname -I | awk '{print $1}'):4000/api/health"
+echo "点子实践站: http://${HOST_IP}:3001"
+echo "管理后台:   http://${HOST_IP}:3002"
+echo "品牌落页:   http://${HOST_IP}:3003"
+echo "API 健康检查: http://${HOST_IP}:4000/api/health"

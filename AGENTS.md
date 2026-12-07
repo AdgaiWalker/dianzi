@@ -1,63 +1,73 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Repository guidance for AI coding agents working in `dianzi`.
 
 ## Architecture
 
-扁平化 pnpm workspace monorepo，全栈 TypeScript。所有的命令均在仓库根目录直接执行。
+Flat pnpm workspace monorepo (Node 22, pnpm 10, full-stack TypeScript). Run all commands from the repository root.
 
 ```text
 packages/
-├── server/          @dianzi/server          Hono + Drizzle ORM + PostgreSQL  → :4000
-├── shared/          @dianzi/shared          纯 TS 类型、契约与 Drizzle schema
-├── frontlife-web/   @dianzi/web-campus      校园实践现场 (React + Tailwind CSS v3 + Vite) → :3001
-└── admin-console/   @dianzi/admin-console   管理后台 (React + Tailwind CSS v3 + Vite) → :3002
+├── shared/          @dianzi/shared          Pure TS types, API contracts, Drizzle schema & shared helpers
+├── server/          @dianzi/server          Hono + Drizzle ORM + PostgreSQL API  → :4000
+├── frontlife-web/   @dianzi/web-campus      点子实践现场 (React 19 + Tailwind CSS v4 + Vite 6) → :3001
+├── admin-console/   @dianzi/admin-console   管理后台 (React 19 + Tailwind CSS v3 + Vite 6) → :3002
+└── dianzi-landing/  @dianzi/landing         点子品牌落页 (React 18 + Vite 6) → :3003
 ```
 
-## Document Hierarchy
+## Key Documents
 
-```text
-宪法（五条公理）→ 使命（specs/MISSION.md）→ PRD（specs/PRD-dianzi-v1.md）→ 计划与方案
-```
-
-*   **核心产品 PRD**：[PRD-dianzi-v1.md](file:///C:/Users/26296/Desktop/dianzi/specs/PRD-dianzi-v1.md)
-*   **重构与开发任务清单**：`task.md`
+- **产品 PRD（主文档）**：[PRD.md](./PRD.md)
+- **点子 V1 规格**：[specs/PRD-dianzi-v1.md](./specs/PRD-dianzi-v1.md)
+- **形式化不变量与属性测试映射**：[docs/INVARIANTS.md](./docs/INVARIANTS.md)
 
 ## Commands
 
 ```bash
-# 安装依赖
-$env:CI="true"; pnpm install
+# Install dependencies (strict lockfile)
+pnpm install --frozen-lockfile
 
-# 启动开发服务
-pnpm --filter @dianzi/server dev          # 服务端 :4000
-pnpm --filter @dianzi/web-campus dev      # 校园端 :3001
-pnpm --filter @dianzi/admin-console dev   # 后台 :3002
+# Dev servers
+pnpm dev:server    # API :4000
+pnpm dev:web       # frontlife-web :3001
+pnpm dev:admin     # admin-console :3002
+pnpm dev:landing   # dianzi-landing :3003
 
-# 类型检查 (NoEmit)
-pnpm --filter @dianzi/server exec tsc --noEmit
-# 数据库指令 (Drizzle)
-pnpm --filter @dianzi/server db:push      # 推送 Schema
-pnpm --filter @dianzi/server db:seed      # 填充种子数据
+# Quality gates
+pnpm typecheck     # tsc --noEmit across all workspace packages
+pnpm lint          # ESLint across packages with lint configured
+pnpm scan          # ast-grep static rules (rules/)
+pnpm test          # Vitest unit, property, and (when DATABASE_URL is set) Postgres integration tests
+pnpm test:prop     # Run fast-check property-based test suites across workspace
+pnpm build         # Production build for all apps
+pnpm bench         # Server hot-path performance benchmark
+pnpm check         # Full gate: typecheck + lint + scan + test + build
+
+# Database (Drizzle)
+pnpm --filter @dianzi/server db:push
+pnpm --filter @dianzi/server db:seed
 ```
 
 ## Key Patterns
 
-### 1. 服务端三层架构 (`@dianzi/server`)
-每个模块遵循 `routes → service → repository` 三层分工：
-*   **routes.ts**：参数接收、输入安全校验、核心 Schema 参数的初步清洗。
-*   **service.ts**：业务契约流、GLM-4 AI 整理、引力模型计算逻辑。
-*   **repository.ts**：Drizzle ORM 的数据存取层。
+### 1. Server Three-Layer Architecture (`@dianzi/server`)
+Each module under `packages/server/src/modules/` follows `routes → service → repository`:
+- `routes.ts`: Request parsing, input validation, HTTP envelope responses.
+- `service.ts`: Domain rules, AI gateway orchestration, pure algorithmic logic.
+- `repository.ts`: Batched Drizzle ORM persistence (avoid N+1 queries; use indexed lookups).
 
-### 2. 共享依赖包 (`@dianzi/shared`)
-*   纯 TypeScript 代码，无单独构建步骤。
-*   **严禁引入任何 React 或 DOM 相关的 UI 依赖**。
-*   包含了数据交互 envelope、API 契约定义与敏感词管控词包 (`sensitive.ts`)。
+### 2. Shared Package (`@dianzi/shared`)
+- Pure TypeScript with zero build step (`exports` points to `./src/index.ts`).
+- Never import React, DOM, or server-only dependencies in `@dianzi/shared`.
+- Owns shared API contracts, error helpers (`getErrorMessage`), and compliance helpers (`sensitive.ts`).
+
+### 3. Invariants & Property-Based Testing
+- Every fixed bug and domain invariant is encoded as a `fast-check` property test (`*.prop.test.ts` / `.tsx`) and cataloged in `docs/INVARIANTS.md`.
+- Pure unit & property tests must never silently pass with `if (!db) return;`; database integration tests are gated with `describe.skipIf(!process.env.DATABASE_URL)` and run against PostgreSQL 16 in CI.
 
 ## Constraints
 
-*   前端构建产物不得包含任何 API Key。
-*   用户敏感数据必须在传输与持久化前进行敏感词拦截与合规校验。
-*   `@dianzi/shared` 必须保持纯 TS，不得引入 React 或任何 UI 依赖。
-*   UI 图标统一使用 Lucide（SVG），禁止使用 emoji 作 UI 图标（除用户自行输入文本外）。
-*   变量、函数、类型采用英文驼峰命名，文档与注释采用中文。
+- Never commit API keys, secrets, server IPs, local absolute paths, or IDE/agent state directories.
+- Use `getErrorMessage(err, fallback)` from `@dianzi/shared` instead of inline `err instanceof Error ? err.message : ...` (enforced by `pnpm scan`).
+- Use Lucide SVG icons in UI components; avoid emoji as UI chrome.
+- Use English camelCase/PascalCase for code identifiers; Chinese is welcome for product copy and documentation.

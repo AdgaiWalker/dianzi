@@ -1,6 +1,26 @@
 {
-	"packageManager": "pnpm@10.26.1",
-	"devDependencies": {
-		"@ast-grep/cli": "^0.42.2"
-	}
+  "name": "dianzi",
+  "private": true,
+  "packageManager": "pnpm@10.26.1",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev:server": "pnpm --filter @dianzi/server dev",
+    "dev:web": "pnpm --filter @dianzi/web-campus dev",
+    "dev:admin": "pnpm --filter @dianzi/admin-console dev",
+    "dev:landing": "pnpm --filter @dianzi/landing dev",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
+    "test:prop": "pnpm -r exec vitest run --passWithNoTests prop.test",
+    "build": "pnpm -r --if-present build",
+    "bench": "pnpm --filter @dianzi/server bench",
+    "scan": "ast-grep scan --error",
+    "check": "pnpm typecheck && pnpm lint && pnpm scan && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@ast-grep/cli": "^0.42.2"
+  }
 }
