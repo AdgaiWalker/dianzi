@@ -196,7 +196,7 @@ export function OpeningAnimation({
           <a href="#mission">使命</a>
           <a href="#method">方法</a>
           <a href="#preview">预览</a>
-          <a className="chrome-cta" href={appUrl}>
+          <a className="chrome-cta ux-btn-squish" href={appUrl}>
             进入应用
           </a>
         </nav>
@@ -207,7 +207,7 @@ export function OpeningAnimation({
         <h1>把模糊想法，推进到真实下一步。</h1>
         <span>AI 整理问题、需求和风险，人给出试用、协作与资源回应。</span>
         <div className="opening__actions">
-          <a className="opening__cta" href={appUrl}>
+          <a id="landing-primary-cta" className="opening__cta ux-btn-squish" href={appUrl}>
             进入点子社区
             <ArrowRightIcon size={16} strokeWidth={1.8} />
           </a>
@@ -215,12 +215,13 @@ export function OpeningAnimation({
       </div>
 
       <div className="opening__controls">
-        <button type="button" onClick={replay} aria-label="重新播放开场动画">
+        <button type="button" className="ux-btn-squish" onClick={replay} aria-label="重新播放开场动画">
           <RotateCcwIcon size={17} strokeWidth={1.6} />
           重播
         </button>
         <button
           type="button"
+          className="ux-btn-squish"
           onClick={togglePaused}
           disabled={state.reducedMotion}
           aria-label="暂停或继续开场动画"

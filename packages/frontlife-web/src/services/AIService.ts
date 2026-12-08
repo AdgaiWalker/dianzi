@@ -1,4 +1,9 @@
-import { API_ENDPOINTS } from '@dianzi/shared';
+import {
+  API_ENDPOINTS,
+  buildGuardedAiPrompt,
+  sanitizeCredentials,
+  UX_PROMPT_NEGATIVE_GUARDRAIL,
+} from '@dianzi/shared';
 
 export const DEFAULT_AI_MODEL = 'glm-4-flash';
 export const DEFAULT_AI_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
@@ -90,6 +95,20 @@ export function extractAiChatContent(payload: unknown): string {
   return typeof content === 'string' ? content.trim() : '';
 }
 
+export function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
+  const sanitized = messages.map((msg) => ({
+    role: msg.role,
+    content: sanitizeCredentials(msg.content),
+  }));
+  const hasGuardrail = sanitized.some(
+    (msg) => msg.role === 'system' && msg.content.includes(UX_PROMPT_NEGATIVE_GUARDRAIL),
+  );
+  if (!hasGuardrail) {
+    return [{ role: 'system', content: UX_PROMPT_NEGATIVE_GUARDRAIL }, ...sanitized];
+  }
+  return sanitized;
+}
+
 function aiHeaders() {
   const token = getPersistedToken();
   return {
@@ -115,7 +134,7 @@ function getPersistedToken() {
 export const streamChat = async (
   messages: ChatMessage[],
   onChunk: (chunk: StreamChunk) => void,
-  options?: { temperature?: number; model?: string }
+  options?: { temperature?: number; model?: string; signal?: AbortSignal }
 ): Promise<void> => {
   const model = normalizeModelName(options?.model);
   const temperature =
@@ -126,9 +145,10 @@ export const streamChat = async (
   const response = await fetch(API_ENDPOINTS.AI_CHAT, {
     method: 'POST',
     headers: aiHeaders(),
+    signal: options?.signal,
     body: JSON.stringify({
       model,
-      messages,
+      messages: sanitizeMessages(messages),
       scenario: 'campus_chat',
       stream: true,
       temperature,
@@ -145,6 +165,10 @@ export const streamChat = async (
 
   try {
     while (true) {
+      if (options?.signal?.aborted) {
+        await reader.cancel().catch(() => undefined);
+        return;
+      }
       const { done, value } = await reader.read();
       if (done) break;
 
@@ -185,26 +209,33 @@ export interface AISearchResult {
 
 export const aiSearch = async (
   query: string,
-  contextArticles?: { title: string; summary: string }[]
+  contextArticles?: { title: string; summary: string }[],
+  options?: { signal?: AbortSignal }
 ): Promise<AISearchResult> => {
   const context = contextArticles?.length
-    ? `以下是我们知识库中的相关文章，供你参考（如果用户问题和这些文章无关，请直接回答用户问题）：\n${contextArticles.map((a) => `- ${a.title}: ${a.summary}`).join('\n')}\n\n`
-    : '';
+    ? contextArticles.map((a) => `${a.title}: ${a.summary}`).join(' | ')
+    : undefined;
+  const guardedPrompt = buildGuardedAiPrompt({
+    platform: 'dianzi-frontlife-web',
+    stage: 'campus_search',
+    context,
+    instruction: `回答校园生活问题："${query}"。请直接给出简洁实用的回答，不要输出 markdown 代码块；不确定时请诚实说明。`,
+  });
 
   const response = await fetch(API_ENDPOINTS.AI_CHAT, {
     method: 'POST',
     headers: aiHeaders(),
+    signal: options?.signal,
     body: JSON.stringify({
       model: DEFAULT_AI_MODEL,
       messages: [
         {
           role: 'system',
-          content:
-            '你是点子校园的 AI 助手，专门帮助大学生解答校园生活问题。回答要简洁、实用、口语化，像学长学姐在群里回答问题一样自然。如果用户问题涉及校园具体信息但你不知道，请诚实说明，不要编造。',
+          content: `你是点子校园的 AI 助手，专门帮助大学生解答校园生活问题。回答要简洁、实用、口语化。${UX_PROMPT_NEGATIVE_GUARDRAIL}`,
         },
         {
           role: 'user',
-          content: `${context}用户问题："${query}"\n\n请直接给出回答，不要输出 markdown 代码块。`,
+          content: guardedPrompt,
         },
       ],
       scenario: 'campus_search',
@@ -229,21 +260,31 @@ export const aiSearch = async (
 
 // ===== 3. AI 摘要（长文章自动生成摘要） =====
 
-export const generateSummary = async (content: string): Promise<string> => {
+export const generateSummary = async (
+  content: string,
+  options?: { signal?: AbortSignal }
+): Promise<string> => {
+  const guardedPrompt = buildGuardedAiPrompt({
+    platform: 'dianzi-frontlife-web',
+    stage: 'campus_summary',
+    context: content.slice(0, 6000),
+    instruction: '为以上文章生成一段 100-150 字的中文摘要，突出核心观点和实用信息，不加入主观评价。',
+  });
+
   const response = await fetch(API_ENDPOINTS.AI_CHAT, {
     method: 'POST',
     headers: aiHeaders(),
+    signal: options?.signal,
     body: JSON.stringify({
       model: DEFAULT_AI_MODEL,
       messages: [
         {
           role: 'system',
-          content:
-            '请为以下文章生成一段 100-150 字的中文摘要，突出核心观点和实用信息。摘要要简洁、准确，不加入评价。',
+          content: `请生成准确克制的中文文章摘要。${UX_PROMPT_NEGATIVE_GUARDRAIL}`,
         },
         {
           role: 'user',
-          content: content.slice(0, 6000),
+          content: guardedPrompt,
         },
       ],
       scenario: 'campus_summary',
@@ -268,7 +309,8 @@ export interface WritingStep {
 }
 
 export const generateWritingReply = async (
-  steps: WritingStep[]
+  steps: WritingStep[],
+  options?: { signal?: AbortSignal }
 ): Promise<string> => {
   const messages: ChatMessage[] = [
     {
@@ -284,20 +326,23 @@ export const generateWritingReply = async (
 语气要求：
 - 像热心的学长学姐
 - 问题要具体，不要泛泛而谈
-- 每次只问 1-2 个问题，不要一次性问太多`,
+- 每次只问 1-2 个问题，不要一次性问太多
+
+${UX_PROMPT_NEGATIVE_GUARDRAIL}`,
     },
   ];
 
   for (const step of steps) {
     messages.push({
       role: step.role === 'ai' ? 'assistant' : 'user',
-      content: step.content,
+      content: sanitizeCredentials(step.content),
     });
   }
 
   const response = await fetch(API_ENDPOINTS.AI_CHAT, {
     method: 'POST',
     headers: aiHeaders(),
+    signal: options?.signal,
     body: JSON.stringify({
       model: DEFAULT_AI_MODEL,
       messages,

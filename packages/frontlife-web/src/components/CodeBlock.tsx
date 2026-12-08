@@ -138,16 +138,17 @@ export default function CodeBlock({ inline, className, children }: CodeBlockProp
   const SyntaxHighlighter = highlighter?.Component;
 
   return (
-    <div className="group relative my-5 overflow-hidden rounded-lg border border-border-light">
-      <div className="flex items-center justify-between border-b border-border-light bg-bg-subtle px-4 py-2">
+    <div className="ux-single-stroke group relative my-5 overflow-hidden" data-ux-single-stroke="true">
+      <div className="flex items-center justify-between border-b border-border-light bg-bg-subtle px-4 py-2 ux-hairline">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
           {lang}
         </span>
         <button
+          type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 text-[11px] text-ink-muted transition-colors hover:text-sage"
+          className="ux-btn-squish flex min-h-9 items-center gap-1 rounded-md px-2 text-[11px] text-ink-muted hover:text-sage"
         >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
           {copied ? '已复制' : '复制'}
         </button>
       </div>

@@ -58,14 +58,16 @@ export default function LegalDocumentPage({ type }: LegalDocumentPageProps) {
   }
 
   return (
-    <article className="mx-auto max-w-reader-max px-4 py-8">
-      <div className="mb-5 flex items-center gap-2 text-sm text-ink-muted">
-        <FileText size={16} className="text-sage" />
+    <article className="stage-shell mx-auto max-w-reader-max px-4 py-8">
+      <div className="ux-tabular mb-4 flex items-center gap-2 text-sm text-ink-muted" data-tabular="true">
+        <FileText size={16} className="text-sage" aria-hidden="true" />
         版本 {document.version}
       </div>
       <h1 className="font-display text-[28px] font-bold text-ink">{document.title}</h1>
-      <p className="mt-2 text-sm text-ink-muted">发布于 {new Date(document.publishedAt).toLocaleDateString('zh-CN')}</p>
-      <div className="mt-6 whitespace-pre-wrap rounded-2xl border border-border-light bg-surface p-6 text-sm leading-7 text-ink-secondary">
+      <p className="ux-tabular mt-2 text-sm text-ink-muted" data-tabular="true">
+        发布于 {new Date(document.publishedAt).toLocaleDateString('zh-CN')}
+      </p>
+      <div className="mt-6 whitespace-pre-wrap border-t border-border-light pt-6 text-sm leading-7 text-ink-secondary ux-hairline">
         {document.content}
       </div>
     </article>

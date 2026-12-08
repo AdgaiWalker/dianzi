@@ -24,22 +24,28 @@ export default function PageLayout({ children }: PageLayoutProps) {
     <div className="min-h-screen overflow-x-hidden bg-bg">
       <Header />
       {sessionExpiredMessage && (
-        <div className="border-b border-amber-light bg-amber-light text-amber-custom">
+        <div
+          className="border-b border-amber-light bg-amber-light pt-nav-h text-amber-custom ux-hairline"
+          role="status"
+          aria-live="polite"
+        >
           <div className="mx-auto flex max-w-content-max flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="flex items-start gap-2 text-sm leading-6">
-              <AlertTriangle size={16} className="mt-1 shrink-0" />
+              <AlertTriangle size={16} className="mt-1 shrink-0" aria-hidden="true" />
               <span>{sessionExpiredMessage}</span>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
+                type="button"
                 onClick={() => navigate(`/login?reason=${SESSION_EXPIRED_REASON}`)}
-                className="rounded-lg bg-amber-custom px-3 py-1.5 text-sm font-semibold text-white"
+                className="ux-btn-squish inline-flex min-h-9 items-center rounded-lg bg-amber-custom px-3.5 py-1.5 text-sm font-semibold text-white"
               >
                 去登录
               </button>
               <button
+                type="button"
                 onClick={clearSessionExpired}
-                className="rounded-lg border border-amber-custom/25 bg-white/70 px-3 py-1.5 text-sm font-semibold text-amber-custom"
+                className="ux-btn-squish inline-flex min-h-9 items-center rounded-lg bg-white/80 px-3.5 py-1.5 text-sm font-semibold text-amber-custom"
               >
                 关闭
               </button>
@@ -49,8 +55,8 @@ export default function PageLayout({ children }: PageLayoutProps) {
       )}
       <main
         className={cn(
-          'pt-nav-h',
-          showBottomNav && 'pb-24 md:pb-0'
+          !sessionExpiredMessage && 'pt-nav-h',
+          showBottomNav && 'pb-24 md:pb-0',
         )}
       >
         {children}

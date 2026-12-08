@@ -1,7 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Flag, LoaderCircle, MessageCircle, Pencil } from 'lucide-react';
-import { getErrorMessage } from '@dianzi/shared';
+import {
+  bindDirtyInputGuard,
+  clearUserDirty,
+  createImeEnterGuard,
+  getErrorMessage,
+  isUserDirty,
+  resolveFieldValue,
+  UX_BACKGROUND_SYNC_EVENT,
+} from '@dianzi/shared';
 import { EmptyState } from '@/components/LoadingState';
 import type { PostRecord } from '@/services/api';
 import { postsApi, moderationApi } from '@/services/api';
@@ -31,32 +39,68 @@ export default function PostList({
 }: PostListProps) {
   const navigate = useNavigate();
 
-  /* 发帖 */
   const [postContent, setPostContent] = useState('');
   const [postTag, setPostTag] = useState('share');
   const [postSubmitting, setPostSubmitting] = useState(false);
   const [postError, setPostError] = useState('');
 
-  /* 举报 */
   const [reportPostId, setReportPostId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState('');
 
-  /* 编辑帖子 */
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [editPostContent, setEditPostContent] = useState('');
   const [editPostSubmitting, setEditPostSubmitting] = useState(false);
   const [editPostError, setEditPostError] = useState('');
 
-  /* 帖子详情弹窗 */
   const [activePost, setActivePost] = useState<PostRecord | null>(null);
+
+  const postInputRef = useRef<HTMLTextAreaElement>(null);
+  const postContentRef = useRef(postContent);
+  const imeGuardRef = useRef(createImeEnterGuard());
+
+  useEffect(() => {
+    postContentRef.current = postContent;
+  }, [postContent]);
+
+  useEffect(() => {
+    if (!token || !canPost) return;
+    return bindDirtyInputGuard(postInputRef.current, (nextVal) => {
+      postContentRef.current = nextVal;
+      setPostContent(nextVal);
+      if (nextVal.trim()) setPostError('');
+    });
+  }, [canPost, token]);
+
+  useEffect(() => {
+    const handleSync = () => {
+      const el = postInputRef.current;
+      if (!el) return;
+      const next = resolveFieldValue({
+        userValue: el.value,
+        dirty: isUserDirty(el),
+        incomingValue: postContentRef.current,
+        fallback: '',
+      });
+      if (next !== postContentRef.current) {
+        postContentRef.current = next;
+        setPostContent(next);
+      }
+    };
+    window.addEventListener(UX_BACKGROUND_SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(UX_BACKGROUND_SYNC_EVENT, handleSync);
+  }, []);
 
   const visiblePosts = posts.slice(0, 12);
 
-  /* --- handlers --- */
-
-  const publishPost = async () => {
+  const publishPost = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!token) return navigate('/login');
-    if (!postContent.trim()) return;
+    if (postSubmitting) return;
+    if (!postContent.trim()) {
+      setPostError('请先写点内容再发布。');
+      postInputRef.current?.focus();
+      return;
+    }
     setPostError('');
     setPostSubmitting(true);
     try {
@@ -68,6 +112,7 @@ export default function PostList({
       });
       onPostsChange([result.post, ...posts]);
       setPostContent('');
+      clearUserDirty(postInputRef.current);
       onMessage('已发布');
     } catch (err) {
       setPostError(getErrorMessage(err, '发布失败，请稍后重试'));
@@ -147,77 +192,104 @@ export default function PostList({
 
   return (
     <>
-      <section id="updates" className="mt-7">
+      <section id="updates" className="mt-7 border-t border-border-light pt-6 ux-hairline">
         <h2 className="mb-3 text-[15px] font-semibold text-ink-secondary">最新动态</h2>
 
-        {/* 发帖表单 */}
         {token && canPost && (
-          <div className="mb-4 rounded-2xl border border-border-light bg-surface p-4">
+          <form
+            noValidate
+            onSubmit={publishPost}
+            className="ux-single-stroke ux-focus-shell mb-5 bg-bg-subtle p-3.5"
+            data-ux-single-stroke="true"
+          >
+            <label htmlFor="space-post-input" className="ux-visually-hidden">
+              空间动态内容
+            </label>
             <textarea
+              ref={postInputRef}
+              id="space-post-input"
+              required
               value={postContent}
-              onChange={(e) => setPostContent(e.target.value)}
+              onChange={(e) => {
+                postContentRef.current = e.target.value;
+                setPostContent(e.target.value);
+                if (e.target.value.trim()) setPostError('');
+              }}
+              onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+              onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && imeGuardRef.current.shouldBlockEnter(event)) {
+                  event.preventDefault();
+                }
+              }}
+              aria-invalid={postError ? 'true' : 'false'}
+              aria-describedby={postError ? 'space-post-error' : undefined}
               placeholder="在这里说点什么..."
-              className="h-20 w-full resize-none rounded-xl border border-border bg-bg-subtle px-3 py-2 text-sm outline-none focus:border-sage"
+              className="h-20 w-full resize-none rounded-lg bg-white px-3 py-2 text-sm outline-none"
             />
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <select
+                aria-label="帖子标签"
                 value={postTag}
                 onChange={(e) => setPostTag(e.target.value)}
-                className="h-10 min-w-0 rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-sage"
+                className="h-10 min-w-0 rounded-lg bg-white px-3 text-sm outline-none"
               >
                 {POST_TAGS.map((t) => (
-                  <option key={t.value} value={t.value}>{t.label}</option>
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
                 ))}
               </select>
               <button
-                onClick={publishPost}
-                disabled={postSubmitting || !postContent.trim()}
-                className="inline-flex h-10 items-center justify-center rounded-lg bg-sage px-4 text-sm font-medium text-white disabled:bg-ink-faint"
+                type="submit"
+                aria-busy={postSubmitting}
+                className="ux-btn-squish inline-flex h-10 items-center justify-center rounded-lg bg-sage px-4 text-sm font-medium text-white hover:bg-sage-dark"
               >
-                {postSubmitting && <LoaderCircle size={15} className="mr-1.5 animate-spin" />}
+                {postSubmitting && <LoaderCircle size={15} className="mr-1.5 animate-spin" aria-hidden="true" />}
                 发布
               </button>
             </div>
-            {postError && <div className="mt-2 text-sm text-rose-custom">{postError}</div>}
-          </div>
+            {postError && (
+              <div id="space-post-error" role="status" className="missing-guidance mt-2 text-sm text-rose-custom">
+                {postError}
+              </div>
+            )}
+          </form>
         )}
 
-        {/* 帖子列表 */}
-        <div className="space-y-3">
-          {posts.length === 0 && (
-            <EmptyState title="暂无帖子" description="这个空间还没有同学动态。" />
-          )}
+        <div className="divide-y divide-border-light">
+          {posts.length === 0 && <EmptyState title="暂无帖子" description="这个空间还没有同学动态。" />}
           {posts.length > visiblePosts.length && (
-            <div className="rounded-xl border border-border-light bg-bg-subtle px-4 py-3 text-sm text-ink-muted">
+            <div className="ux-tabular py-2.5 text-xs text-ink-muted" data-tabular="true">
               共 {posts.length} 条动态，显示最近 {visiblePosts.length} 条
             </div>
           )}
           {visiblePosts.map((post) => (
-            <div key={post.id} className="rounded-2xl border border-border-light bg-surface p-4">
+            <div key={post.id} className="py-4">
               {editingPostId === post.id ? (
-                /* 内联编辑模式 */
                 <div className="space-y-3">
                   <textarea
                     value={editPostContent}
                     onChange={(e) => setEditPostContent(e.target.value)}
                     placeholder="帖子内容"
                     rows={4}
-                    className="w-full resize-none rounded-lg border border-border bg-bg-subtle px-3 py-2 text-sm outline-none focus:border-sage"
+                    className="w-full resize-none rounded-lg bg-bg-subtle px-3 py-2 text-sm outline-none"
                   />
                   {editPostError && <div className="text-sm text-rose-custom">{editPostError}</div>}
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={submitEditPost}
-                      disabled={editPostSubmitting}
-                      className="inline-flex h-9 items-center justify-center rounded-lg bg-sage px-4 text-sm font-medium text-white disabled:bg-ink-faint"
+                      aria-busy={editPostSubmitting}
+                      className="ux-btn-squish inline-flex h-9 items-center justify-center rounded-lg bg-sage px-4 text-sm font-medium text-white hover:bg-sage-dark"
                     >
-                      {editPostSubmitting && <LoaderCircle size={15} className="mr-1.5 animate-spin" />}
+                      {editPostSubmitting && <LoaderCircle size={15} className="mr-1.5 animate-spin" aria-hidden="true" />}
                       保存
                     </button>
                     <button
+                      type="button"
                       onClick={cancelEditPost}
-                      disabled={editPostSubmitting}
-                      className="inline-flex h-9 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-ink-secondary hover:bg-bg-subtle"
+                      className="ux-btn-squish inline-flex h-9 items-center justify-center rounded-lg bg-bg-subtle px-4 text-sm font-medium text-ink-secondary hover:text-ink"
                     >
                       取消
                     </button>
@@ -225,50 +297,73 @@ export default function PostList({
                 </div>
               ) : (
                 <>
-                  <div className="mb-2 flex items-center justify-between gap-2 text-xs text-ink-muted">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-ink-muted">
                     <span className="flex items-center gap-2">
-                      <MessageCircle size={14} className="text-sage" />
+                      <MessageCircle size={14} className="text-sage" aria-hidden="true" />
                       {post.author.name}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1">
                       {post.author.id === userId && (
-                        <button onClick={() => startEditPost(post)} className="text-ink-faint hover:text-sage" title="编辑">
-                          <Pencil size={13} />
+                        <button
+                          type="button"
+                          onClick={() => startEditPost(post)}
+                          className="ux-paint-transition inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-ink-faint hover:text-sage"
+                          aria-label="编辑帖子"
+                          title="编辑"
+                        >
+                          <Pencil size={13} aria-hidden="true" />
                         </button>
                       )}
-                      <button onClick={() => (token ? setReportPostId(post.id) : navigate('/login'))} className="text-ink-faint hover:text-rose-custom">
-                        <Flag size={13} className="mr-1 inline" />
+                      <button
+                        type="button"
+                        onClick={() => (token ? setReportPostId(post.id) : navigate('/login'))}
+                        className="ux-paint-transition inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-ink-faint hover:text-rose-custom"
+                      >
+                        <Flag size={13} aria-hidden="true" />
                         举报
                       </button>
                     </div>
                   </div>
-                  <button onClick={() => setActivePost(post)} className="block w-full break-words text-left text-[15px] leading-7 text-ink">
+                  <button
+                    type="button"
+                    onClick={() => setActivePost(post)}
+                    className="block w-full break-words py-1 text-left text-[15px] leading-7 text-ink"
+                  >
                     {post.content}
                   </button>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-faint">
                     {post.tags.map((tag) => (
-                      <span key={tag} className="rounded-full bg-bg-subtle px-2 py-0.5">
+                      <span key={tag} className="rounded-md bg-bg-subtle px-2 py-0.5 text-ink-muted">
                         {tagLabel(tag)}
                       </span>
                     ))}
-                    <span>{post.replyCount} 条回复</span>
+                    <span className="ux-tabular" data-tabular="true">
+                      {post.replyCount} 条回复
+                    </span>
                     {post.solved && <span className="text-sage">已解决</span>}
                     {token && post.tags.includes('help') && !post.solved && (
-                      <button onClick={() => solvePost(post)} className="text-sage">
+                      <button
+                        type="button"
+                        onClick={() => solvePost(post)}
+                        className="ux-btn-squish inline-flex min-h-9 items-center rounded-lg px-2 text-sage hover:bg-sage-light"
+                      >
                         标记解决了
                       </button>
                     )}
                   </div>
-                  {/* 举报表单 */}
                   {reportPostId === post.id && (
-                    <div className="mt-3 rounded-xl border border-border-light bg-bg-subtle p-3">
+                    <div className="mt-3 rounded-xl bg-bg-subtle p-3">
                       <input
                         value={reportReason}
                         onChange={(e) => setReportReason(e.target.value)}
                         placeholder="请说明举报原因"
-                        className="h-9 w-full rounded-lg border border-border bg-white px-3 text-sm outline-none focus:border-sage"
+                        className="h-9 w-full rounded-lg bg-white px-3 text-sm outline-none"
                       />
-                      <button onClick={() => submitPostReport(post.id)} className="mt-2 rounded-lg bg-sage px-3 py-1.5 text-xs font-medium text-white">
+                      <button
+                        type="button"
+                        onClick={() => submitPostReport(post.id)}
+                        className="ux-btn-squish mt-2 inline-flex min-h-9 items-center rounded-lg bg-sage px-3 text-xs font-medium text-white"
+                      >
                         提交举报
                       </button>
                     </div>
@@ -280,7 +375,6 @@ export default function PostList({
         </div>
       </section>
 
-      {/* 帖子详情弹窗 */}
       {activePost && (
         <PostDetailModal
           post={activePost}

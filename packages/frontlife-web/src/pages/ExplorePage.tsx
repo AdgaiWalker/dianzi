@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Compass, LoaderCircle, PlusCircle, Search } from 'lucide-react';
-import { CAMPUS_CATEGORIES, getErrorMessage } from '@dianzi/shared';
+import { CAMPUS_CATEGORIES, createImeEnterGuard, getErrorMessage } from '@dianzi/shared';
 import { EmptyState, ErrorState, LoadingState } from '@/components/LoadingState';
 import { api, type SpaceSummary } from '@/services/api';
 import { useUserStore } from '@/store/useUserStore';
@@ -23,6 +23,10 @@ export default function ExplorePage() {
   const [createLoading, setCreateLoading] = useState(false);
   const [createError, setCreateError] = useState('');
   const [createMessage, setCreateMessage] = useState('');
+  const titleRef = useRef<HTMLInputElement>(null);
+  const slugRef = useRef<HTMLInputElement>(null);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const imeGuardRef = useRef(createImeEnterGuard());
 
   useEffect(() => {
     let cancelled = false;
@@ -54,9 +58,25 @@ export default function ExplorePage() {
     })
     .sort((a, b) => b.recentActiveAt.localeCompare(a.recentActiveAt));
 
-  const createSpace = async () => {
+  const createSpace = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!token) return navigate('/login');
-    if (!spaceTitle.trim() || !spaceSlug.trim() || !spaceDescription.trim()) return;
+    if (createLoading) return;
+    if (!spaceTitle.trim()) {
+      setCreateError('请填写空间名称。');
+      titleRef.current?.focus();
+      return;
+    }
+    if (!spaceSlug.trim()) {
+      setCreateError('请填写空间标识。');
+      slugRef.current?.focus();
+      return;
+    }
+    if (!spaceDescription.trim()) {
+      setCreateError('请填写空间说明。');
+      descRef.current?.focus();
+      return;
+    }
 
     setCreateLoading(true);
     setCreateError('');
@@ -84,90 +104,113 @@ export default function ExplorePage() {
   };
 
   return (
-    <div className="mx-auto max-w-content-max px-5 py-8">
-      <div className="mb-6">
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-sage-light text-sage">
-          <Compass size={20} />
+    <div className="mx-auto max-w-content-max px-4 py-8 sm:px-5">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-sage-light text-sage" aria-hidden="true">
+            <Compass size={18} />
+          </div>
+          <h1 className="font-display text-[26px] font-bold text-ink">探索</h1>
         </div>
-        <h1 className="font-display text-[26px] font-bold text-ink">探索</h1>
-        <p className="mt-2 text-sm leading-7 text-ink-muted">浏览所有校园生活空间。</p>
+        {token && canCreateSpace && (
+          <button
+            type="button"
+            aria-expanded={createOpen}
+            onClick={() => setCreateOpen((value) => !value)}
+            className="ux-btn-squish inline-flex min-h-10 items-center gap-2 rounded-lg bg-sage px-4 text-sm font-medium text-white hover:bg-sage-dark"
+          >
+            <PlusCircle size={16} aria-hidden="true" />
+            {createOpen ? '收起' : '新建空间'}
+          </button>
+        )}
       </div>
 
-      {token && canCreateSpace && (
-        <div className="mb-5 rounded-2xl border border-border-light bg-surface p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-ink-secondary">创建空间</div>
-              <div className="mt-1 text-xs leading-5 text-ink-muted">适合把一个稳定主题整理成文章和动态。</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCreateOpen((value) => !value)}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-sage px-4 text-sm font-medium text-white"
-            >
-              <PlusCircle size={16} />
-              {createOpen ? '收起' : '新建空间'}
-            </button>
+      {token && canCreateSpace && createOpen && (
+        <form
+          noValidate
+          onSubmit={createSpace}
+          className="ux-single-stroke mb-6 grid gap-3 bg-bg-subtle p-4"
+          data-ux-single-stroke="true"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input
+              ref={titleRef}
+              required
+              value={spaceTitle}
+              onChange={(event) => {
+                setSpaceTitle(event.target.value);
+                if (!spaceSlug.trim()) setSpaceSlug(normalizeSlug(event.target.value));
+              }}
+              placeholder="空间名称，例如：社团活动"
+              className="h-11 rounded-lg bg-white px-3 text-sm outline-none"
+            />
+            <input
+              ref={slugRef}
+              required
+              value={spaceSlug}
+              onChange={(event) => setSpaceSlug(normalizeSlug(event.target.value))}
+              placeholder="空间标识，例如：club-events"
+              className="h-11 rounded-lg bg-white px-3 text-sm outline-none"
+            />
           </div>
-          {createOpen && (
-            <div className="mt-4 grid gap-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input
-                  value={spaceTitle}
-                  onChange={(event) => {
-                    setSpaceTitle(event.target.value);
-                    if (!spaceSlug.trim()) setSpaceSlug(normalizeSlug(event.target.value));
-                  }}
-                  placeholder="空间名称，例如：社团活动"
-                  className="h-11 rounded-xl border border-border bg-bg-subtle px-3 text-sm outline-none focus:border-sage focus:bg-white"
-                />
-                <input
-                  value={spaceSlug}
-                  onChange={(event) => setSpaceSlug(normalizeSlug(event.target.value))}
-                  placeholder="空间标识，例如：club-events"
-                  className="h-11 rounded-xl border border-border bg-bg-subtle px-3 text-sm outline-none focus:border-sage focus:bg-white"
-                />
-              </div>
-              <select
-                value={spaceCategory}
-                onChange={(event) => setSpaceCategory(event.target.value)}
-                className="h-11 rounded-xl border border-border bg-bg-subtle px-3 text-sm outline-none focus:border-sage focus:bg-white"
-              >
-                {CAMPUS_CATEGORIES.map((category) => (
-                  <option key={category.slug} value={category.slug}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-              <textarea
-                value={spaceDescription}
-                onChange={(event) => setSpaceDescription(event.target.value)}
-                placeholder="说明这个空间要解决什么问题"
-                className="h-24 resize-none rounded-xl border border-border bg-bg-subtle px-3 py-2 text-sm leading-6 outline-none focus:border-sage focus:bg-white"
-              />
-              {createError && <div className="text-sm text-rose-custom">{createError}</div>}
-              <button
-                type="button"
-                disabled={createLoading || !spaceTitle.trim() || !spaceSlug.trim() || !spaceDescription.trim()}
-                onClick={createSpace}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sage px-4 text-sm font-medium text-white disabled:bg-ink-faint sm:w-fit"
-              >
-                {createLoading && <LoaderCircle size={16} className="animate-spin" />}
-                创建空间
-              </button>
+          <select
+            aria-label="空间分类"
+            value={spaceCategory}
+            onChange={(event) => setSpaceCategory(event.target.value)}
+            className="h-11 rounded-lg bg-white px-3 text-sm outline-none"
+          >
+            {CAMPUS_CATEGORIES.map((category) => (
+              <option key={category.slug} value={category.slug}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+          <textarea
+            ref={descRef}
+            required
+            value={spaceDescription}
+            onChange={(event) => setSpaceDescription(event.target.value)}
+            placeholder="说明这个空间要解决什么问题"
+            className="h-24 resize-none rounded-lg bg-white px-3 py-2 text-sm leading-6 outline-none"
+          />
+          {createError && (
+            <div role="status" className="missing-guidance text-sm text-rose-custom">
+              {createError}
             </div>
           )}
-          {createMessage && !createOpen && <div className="mt-3 text-sm text-sage">{createMessage}</div>}
+          <button
+            type="submit"
+            aria-busy={createLoading}
+            className="ux-btn-squish inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-sage px-4 text-sm font-medium text-white hover:bg-sage-dark sm:w-fit"
+          >
+            {createLoading && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+            创建空间
+          </button>
+        </form>
+      )}
+      {createMessage && !createOpen && (
+        <div role="status" className="mb-4 text-sm text-sage">
+          {createMessage}
         </div>
       )}
 
-      <div className="relative mb-5">
-        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted" />
+      <div
+        className="ux-single-stroke ux-focus-shell mb-6 flex h-11 items-center gap-2.5 bg-bg-subtle px-3.5"
+        data-ux-single-stroke="true"
+      >
+        <Search size={16} className="shrink-0 text-ink-muted" aria-hidden="true" />
+        <label htmlFor="explore-space-filter" className="ux-visually-hidden">
+          筛选空间
+        </label>
         <input
+          id="explore-space-filter"
+          type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+          onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
           placeholder="搜索空间..."
-          className="h-11 w-full rounded-xl border border-border bg-bg-subtle pl-10 pr-4 text-sm text-ink outline-none transition-colors focus:border-sage focus:bg-white"
+          className="h-full w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint"
         />
       </div>
 
@@ -184,21 +227,22 @@ export default function ExplorePage() {
             />
           )}
           {visibleSpaces.length > 0 && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border-light pt-2 ux-hairline sm:grid-cols-2 lg:grid-cols-3">
               {visibleSpaces.map((space) => (
-              <button
-                key={space.id}
-                onClick={() => navigate(`/space/${space.id}`)}
-                className="min-w-0 rounded-2xl border border-border-light bg-surface p-5 text-left transition-all hover:-translate-y-0.5 hover:border-sage hover:shadow-md"
-              >
-                <div className="break-words font-display text-[18px] font-bold text-ink">{space.title}</div>
-                <p className="mt-2 line-clamp-2 break-words text-sm leading-6 text-ink-muted">{space.description}</p>
-                <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-ink-faint">
-                  <span>{space.articleCount} 篇文章</span>
-                  <span>{space.helpfulCount} 人确认</span>
-                  <span>{new Date(space.recentActiveAt).toLocaleDateString()} 活跃</span>
-                </div>
-              </button>
+                <button
+                  key={space.id}
+                  type="button"
+                  onClick={() => navigate(`/space/${space.id}`)}
+                  className="ux-paint-transition min-w-0 border-b border-border-light py-4 text-left ux-hairline hover:bg-bg-subtle/60"
+                >
+                  <div className="break-words font-display text-[18px] font-bold text-ink">{space.title}</div>
+                  <p className="mt-1.5 line-clamp-2 break-words text-sm leading-6 text-ink-muted">{space.description}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-faint">
+                    <span className="ux-tabular" data-tabular="true">{space.articleCount} 篇文章</span>
+                    <span className="ux-tabular" data-tabular="true">{space.helpfulCount} 人确认</span>
+                    <span className="ux-tabular" data-tabular="true">{new Date(space.recentActiveAt).toLocaleDateString()} 活跃</span>
+                  </div>
+                </button>
               ))}
             </div>
           )}

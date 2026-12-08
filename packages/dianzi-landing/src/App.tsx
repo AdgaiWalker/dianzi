@@ -2,7 +2,7 @@ import { OpeningAnimation } from './components/OpeningAnimation';
 
 export default function App() {
   return (
-    <main>
+    <main className="landing-stage">
       <OpeningAnimation />
 
       <section className="content-band" id="mission">
@@ -18,7 +18,7 @@ export default function App() {
       <section className="method-grid" id="method">
         {['写下点子', '整理问题', '获得回应', '形成下一步'].map((item, index) => (
           <article key={item}>
-            <span>{String(index + 1).padStart(2, '0')}</span>
+            <span className="ux-tabular" data-tabular="true">{String(index + 1).padStart(2, '0')}</span>
             <h3>{item}</h3>
             <p>
               {index === 0 && '低门槛记录还不成熟的念头，让想法先有一个可靠入口。'}

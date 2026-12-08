@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, ZoomIn } from 'lucide-react';
+import LightDismissDialog from '@/components/LightDismissDialog';
 
 interface ImageRendererProps {
   src?: string;
@@ -13,49 +14,51 @@ export default function ImageRenderer({ src, alt }: ImageRendererProps) {
 
   return (
     <>
-      <figure className="group relative my-5 cursor-zoom-in overflow-hidden rounded-lg border border-border-light"
-      >
-        <img
-          src={src}
-          alt={alt || ''}
-          loading="lazy"
+      <figure className="group relative my-5 overflow-hidden rounded-lg border border-border-light ux-hairline">
+        <button
+          type="button"
           onClick={() => setOpen(true)}
-          className="w-full transition-transform duration-300 group-hover:scale-[1.02]"
-        />
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-all group-hover:bg-black/5"
+          aria-label={alt ? `查看大图：${alt}` : '查看大图'}
+          className="block w-full cursor-zoom-in text-left"
         >
-          <ZoomIn
-            size={20}
-            className="opacity-0 text-white drop-shadow transition-opacity group-hover:opacity-100"
+          <img
+            src={src}
+            alt={alt || ''}
+            loading="lazy"
+            className="w-full transition-transform duration-200 group-hover:scale-[1.02]"
           />
-        </div>
+          <span className="ux-paint-transition pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/5">
+            <ZoomIn
+              size={20}
+              aria-hidden="true"
+              className="opacity-0 text-white drop-shadow transition-opacity duration-200 group-hover:opacity-100"
+            />
+          </span>
+        </button>
         {alt && (
-          <figcaption className="border-t border-border-light bg-bg-subtle px-4 py-2 text-center text-[12px] text-ink-muted"
-          >
+          <figcaption className="border-t border-border-light bg-bg-subtle px-4 py-2 text-center text-[12px] text-ink-muted ux-hairline">
             {alt}
           </figcaption>
         )}
       </figure>
 
-      {open && (
-        <div
-          className="fixed inset-0 z-[300] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setOpen(false)}
-        >
+      <LightDismissDialog open={open} onClose={() => setOpen(false)} ariaLabel={alt || '图片预览'}>
+        <div className="relative flex flex-col items-center">
           <button
+            type="button"
             onClick={() => setOpen(false)}
-            className="absolute right-5 top-5 rounded-full bg-white/10 p-2 text-white backdrop-blur transition-colors hover:bg-white/20"
+            aria-label="关闭图片预览"
+            className="ux-btn-squish mb-3 self-end inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink"
           >
-            <X size={20} />
+            <X size={18} aria-hidden="true" />
           </button>
           <img
             src={src}
             alt={alt || ''}
-            className="max-h-[90vh] max-w-[90vw] rounded-lg shadow-2xl animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
+            className="max-h-[82vh] max-w-[90vw] rounded-lg"
           />
         </div>
-      )}
+      </LightDismissDialog>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../App';
 import { OpeningAnimation } from './OpeningAnimation';
 
 type UiStep =
@@ -104,8 +105,34 @@ describe('OpeningAnimation DOM lifecycle invariants (BUG-F03)', () => {
 
     const cta = screen.getByRole('link', { name: /进入点子社区/ });
     expect(cta.getAttribute('href')).toBe('https://app.dianzi.example');
+    expect(cta.classList.contains('ux-btn-squish')).toBe(true);
 
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('Landing page applies ux-btn-squish to controls/CTAs, ux-tabular to stage numbers 01-04, and contains zero emojis', () => {
+    stubMatchMedia(true);
+    const { container, unmount } = render(<App />);
+
+    const stageNums = Array.from(container.querySelectorAll('.method-grid span'));
+    expect(stageNums.map((el) => el.textContent)).toEqual(['01', '02', '03', '04']);
+    for (const el of stageNums) {
+      expect(el.classList.contains('ux-tabular')).toBe(true);
+      expect(el.getAttribute('data-tabular')).toBe('true');
+    }
+
+    expect(container.querySelector('.chrome-cta')?.classList.contains('ux-btn-squish')).toBe(true);
+    expect(container.querySelector('.opening__cta')?.classList.contains('ux-btn-squish')).toBe(true);
+    const controlButtons = Array.from(container.querySelectorAll('.opening__controls button'));
+    expect(controlButtons.length).toBe(2);
+    for (const btn of controlButtons) {
+      expect(btn.classList.contains('ux-btn-squish')).toBe(true);
+    }
+
+    const emojiRe = /[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u26FF]/;
+    expect(emojiRe.test(container.textContent ?? '')).toBe(false);
+
+    unmount();
   });
 });

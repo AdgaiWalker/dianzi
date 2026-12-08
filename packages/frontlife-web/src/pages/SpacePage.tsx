@@ -47,7 +47,9 @@ export default function SpacePage() {
         if (!cancelled) setLoading(false);
       });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [id, reloadKey]);
 
   useEffect(() => {
@@ -66,31 +68,32 @@ export default function SpacePage() {
         <ErrorState title="空间加载失败" message={error} onRetry={() => setReloadKey((v) => v + 1)} />
       )}
       {!loading && !error && space && (
-        <div className="lg:grid lg:grid-cols-[210px_minmax(0,1fr)_190px] lg:gap-4 xl:grid-cols-[230px_minmax(0,1fr)_220px] xl:gap-5">
+        <div className="lg:grid lg:grid-cols-[210px_minmax(0,1fr)_180px] lg:gap-6 xl:grid-cols-[220px_minmax(0,1fr)_200px] xl:gap-8">
           <ArticleTree articles={articles} />
 
-          <main className="min-w-0">
-            <header className="rounded-2xl border border-border-light bg-surface p-5 sm:p-6">
-              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-sage-light text-sage">
-                <BookOpen size={20} />
+          <div className="min-w-0">
+            <header className="stage-shell border-b border-border-light pb-5 ux-hairline">
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-sage-light text-sage" aria-hidden="true">
+                <BookOpen size={18} />
               </div>
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <h1 className="break-words font-display text-[28px] font-bold leading-tight text-ink">{space.title}</h1>
                   <p className="mt-2 text-sm leading-7 text-ink-muted">{space.description}</p>
-                  <div className="mt-4 flex flex-wrap gap-3 text-xs text-ink-faint">
-                    <span>{space.articleCount} 篇文章</span>
-                    <span>{space.helpfulCount} 人确认</span>
+                  <div className="mt-3 flex flex-wrap gap-3 text-xs text-ink-faint">
+                    <span className="ux-tabular" data-tabular="true">{space.articleCount} 篇文章</span>
+                    <span className="ux-tabular" data-tabular="true">{space.helpfulCount} 人确认</span>
                     <span>{space.maintainer.name} 维护</span>
-                    {isSpaceInactive && <span className="text-amber-600">较久未更新</span>}
+                    {isSpaceInactive && <span className="text-amber-custom">较久未更新</span>}
                   </div>
                 </div>
                 {isSpaceInactive && token && (
                   <button
+                    type="button"
                     onClick={() => setClaimDialogOpen(true)}
-                    className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sage bg-sage-light px-3 py-2 text-sm font-medium text-sage transition-colors hover:bg-sage hover:text-white"
+                    className="ux-btn-squish flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-sage-light px-3 text-sm font-medium text-sage hover:bg-sage hover:text-white"
                   >
-                    <HandMetal size={14} />
+                    <HandMetal size={14} aria-hidden="true" />
                     申请认领
                   </button>
                 )}
@@ -106,23 +109,29 @@ export default function SpacePage() {
                 canWrite={permissions.canWrite}
                 onArticlePublished={(article) => setArticles((prev) => [article, ...prev])}
               />
-              <div className="space-y-3">
+              <div className="divide-y divide-border-light">
                 {parentArticles.length === 0 && (
                   <EmptyState title="暂无文章" description="这个空间还没有知识文章。等编辑补充后会在这里形成知识体系。" />
                 )}
                 {parentArticles.map((article) => {
                   const children = articles.filter((c) => c.parentId === article.id);
                   return (
-                    <div key={article.id} className="rounded-2xl border border-border-light bg-surface p-5 transition-all hover:border-sage hover:shadow-sm">
-                      <Link to={`/article/${article.id}`} className="block">
+                    <div key={article.id} className="py-4">
+                      <Link to={`/article/${article.id}`} className="ux-paint-transition flex min-h-9 items-center py-1 hover:text-sage">
                         <div className="break-words font-display text-[18px] font-bold leading-6 text-ink">{article.title}</div>
                       </Link>
-                      <p className="mt-2 break-words text-sm leading-6 text-ink-muted md:line-clamp-2">{article.summary}</p>
-                      <div className="mt-3 text-xs text-ink-faint">{article.helpfulCount} 人确认有帮助</div>
+                      <p className="mt-1 break-words text-sm leading-6 text-ink-muted md:line-clamp-2">{article.summary}</p>
+                      <div className="ux-tabular mt-2 text-xs text-ink-faint" data-tabular="true">
+                        {article.helpfulCount} 人确认有帮助
+                      </div>
                       {children.length > 0 && (
-                        <div className="mt-4 space-y-2 border-l-2 border-sage-light pl-3">
+                        <div className="mt-3 space-y-1.5 border-l-2 border-sage-light pl-3">
                           {children.map((child) => (
-                            <Link key={child.id} to={`/article/${child.id}`} className="block rounded-lg bg-bg-subtle px-3 py-2 text-sm text-ink-secondary">
+                            <Link
+                              key={child.id}
+                              to={`/article/${child.id}`}
+                              className="ux-paint-transition flex min-h-9 items-center rounded-lg bg-bg-subtle px-3 py-2 text-sm text-ink-secondary hover:text-sage"
+                            >
                               {child.title}
                             </Link>
                           ))}
@@ -144,22 +153,33 @@ export default function SpacePage() {
               onPostsChange={setPosts}
               onMessage={setMessage}
             />
-          </main>
+          </div>
 
-          <aside className="sticky top-[72px] hidden h-fit rounded-2xl border border-border-light bg-surface p-4 lg:block">
+          <aside className="sticky top-[72px] hidden h-fit border-l border-border-light pl-4 ux-hairline lg:block">
             <div className="mb-3 text-xs font-semibold tracking-wider text-ink-muted">目录</div>
-            <a href="#knowledge" className="block rounded-lg px-3 py-2 text-sm text-ink-secondary hover:bg-bg-subtle hover:text-sage">知识体系</a>
-            <a href="#updates" className="block rounded-lg px-3 py-2 text-sm text-ink-secondary hover:bg-bg-subtle hover:text-sage">最新动态</a>
+            <a href="#knowledge" className="ux-paint-transition block min-h-9 rounded-lg px-2 py-2 text-sm text-ink-secondary hover:bg-bg-subtle hover:text-sage">
+              知识体系
+            </a>
+            <a href="#updates" className="ux-paint-transition block min-h-9 rounded-lg px-2 py-2 text-sm text-ink-secondary hover:bg-bg-subtle hover:text-sage">
+              最新动态
+            </a>
           </aside>
         </div>
       )}
-      {message && <div className="mt-3 text-sm text-sage">{message}</div>}
+      {message && (
+        <div role="status" className="mt-3 text-sm text-sage">
+          {message}
+        </div>
+      )}
 
-      {claimDialogOpen && (
+      {claimDialogOpen && space && (
         <ClaimSpaceDialog
-          spaceId={space!.id}
+          spaceId={space.id}
           onClose={() => setClaimDialogOpen(false)}
-          onSuccess={(msg) => { setMessage(msg); setClaimDialogOpen(false); }}
+          onSuccess={(msg) => {
+            setMessage(msg);
+            setClaimDialogOpen(false);
+          }}
         />
       )}
     </div>

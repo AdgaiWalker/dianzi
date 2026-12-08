@@ -1,9 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { getErrorMessage, type LegalDocumentRecord } from '@dianzi/shared';
+import {
+  bindDirtyInputGuard,
+  createImeEnterGuard,
+  getErrorMessage,
+  isUserDirty,
+  resolveFieldValue,
+  UX_BACKGROUND_SYNC_EVENT,
+  type LegalDocumentRecord,
+} from '@dianzi/shared';
 import { ArrowLeft, CheckCircle, FileText, Lock, Mail, User } from 'lucide-react';
 import { api } from '@/services/api';
 import { consumeSessionReason, SESSION_EXPIRED_MESSAGE, SESSION_EXPIRED_REASON } from '@/services/authSession';
+import { frontlifeEpisodeLogger } from '@/services/uxGuard';
 import { useUIStore } from '@/store/useUIStore';
 import { useUserStore } from '@/store/useUserStore';
 import { cn } from '@/lib/utils';
@@ -32,8 +41,47 @@ export default function LoginPage() {
   const [legalLoading, setLegalLoading] = useState(false);
   const [legalError, setLegalError] = useState('');
   const [error, setError] = useState('');
+  const [invalidField, setInvalidField] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const resetEmailRef = useRef<HTMLInputElement>(null);
+  const newPasswordRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordRef = useRef<HTMLInputElement>(null);
+  const usernameValRef = useRef(username);
+  const imeGuardRef = useRef(createImeEnterGuard());
+
+  useEffect(() => {
+    usernameValRef.current = username;
+  }, [username]);
+
+  useEffect(() => {
+    return bindDirtyInputGuard(usernameRef.current, (nextVal) => {
+      usernameValRef.current = nextVal;
+      setUsername(nextVal);
+    });
+  }, [mode]);
+
+  useEffect(() => {
+    const handleSync = () => {
+      const el = usernameRef.current;
+      if (!el) return;
+      const next = resolveFieldValue({
+        userValue: el.value,
+        dirty: isUserDirty(el),
+        incomingValue: usernameValRef.current,
+        fallback: 'zhang',
+      });
+      if (next !== usernameValRef.current) {
+        usernameValRef.current = next;
+        setUsername(next);
+      }
+    };
+    window.addEventListener(UX_BACKGROUND_SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(UX_BACKGROUND_SYNC_EVENT, handleSync);
+  }, []);
 
   useEffect(() => {
     const persistedReason = consumeSessionReason();
@@ -68,14 +116,22 @@ export default function LoginPage() {
     };
   }, [legalDocuments.length, mode]);
 
+  const flagMissing = (fieldId: string, msg: string, el: HTMLInputElement | null) => {
+    setInvalidField(fieldId);
+    setError(msg);
+    el?.focus();
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     setError('');
+    setInvalidField(null);
     setSuccessMessage('');
 
     if (mode === 'reset-request') {
       if (!resetEmail.trim()) {
-        setError('请输入邮箱。');
+        flagMissing('frontlife-reset-email', '请输入邮箱。', resetEmailRef.current);
         return;
       }
       setSubmitting(true);
@@ -97,11 +153,11 @@ export default function LoginPage() {
         return;
       }
       if (!newPassword || newPassword.length < 6) {
-        setError('新密码至少需要 6 个字符。');
+        flagMissing('frontlife-new-password', '新密码至少需要 6 个字符。', newPasswordRef.current);
         return;
       }
       if (newPassword !== confirmPassword) {
-        setError('两次输入的密码不一致。');
+        flagMissing('frontlife-confirm-password', '两次输入的密码不一致。', confirmPasswordRef.current);
         return;
       }
       setSubmitting(true);
@@ -120,6 +176,16 @@ export default function LoginPage() {
       return;
     }
 
+    if (!username.trim()) {
+      flagMissing('frontlife-username', '请输入用户名。', usernameRef.current);
+      return;
+    }
+
+    if (!password) {
+      flagMissing('frontlife-password', '请输入密码。', passwordRef.current);
+      return;
+    }
+
     const latestConsentVersion = getLatestConsentVersion(legalDocuments);
     if (mode === 'register' && !consentAccepted) {
       setError('请先阅读并同意用户协议和隐私政策。');
@@ -132,6 +198,7 @@ export default function LoginPage() {
     }
 
     setSubmitting(true);
+    const startedAt = Date.now();
 
     try {
       const result =
@@ -150,44 +217,74 @@ export default function LoginPage() {
       const permissions = await api.getPermissions();
       setPermissions(permissions);
       clearSessionExpired();
+      frontlifeEpisodeLogger.record({
+        action: `frontlife_${mode}`,
+        tier: 'L2',
+        outcome: 'completed',
+        durationMs: Date.now() - startedAt,
+      });
       navigate('/me');
     } catch (err) {
+      frontlifeEpisodeLogger.record({
+        action: `frontlife_${mode}`,
+        tier: 'L2',
+        outcome: 'abandoned',
+        durationMs: Date.now() - startedAt,
+      });
       setError(getErrorMessage(err, '登录失败'));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleImeKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && imeGuardRef.current.shouldBlockEnter(event)) {
+      event.preventDefault();
+    }
+  };
+
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-var(--nav-h))] max-w-[440px] items-center px-5 py-10">
-      <form onSubmit={submit} className="w-full rounded-lg border border-border-light bg-surface p-6 shadow-md">
-        <div className="mb-6">
-          <div className="mb-2 font-display text-[26px] font-bold text-ink">
-            {mode === 'login' ? '登录盘根' :
-             mode === 'register' ? '注册盘根' :
-             mode === 'reset-request' ? '找回密码' :
-             '重置密码'}
-          </div>
-          <p className="text-sm leading-6 text-ink-muted">
-            {mode === 'login' ? '输入用户名和密码登录盘根校园。' :
-             mode === 'register' ? '注册使用用户名和密码；邮箱可在需要找回密码时再绑定。' :
-             mode === 'reset-request' ? '输入邮箱，我们将发送重置链接。' :
-             '请输入新密码。'}
-          </p>
+    <div className="mx-auto flex min-h-[calc(100vh-var(--nav-h))] max-w-[420px] items-center px-5 py-10">
+      <form id="frontlife-login-form" noValidate onSubmit={submit} className="stage-shell w-full">
+        <div className="mb-7">
+          <p className="text-xs font-semibold tracking-[0.2em] text-sage">DIANZI · 点子校园</p>
+          <h1 className="mt-2 font-display text-[28px] font-bold text-ink">
+            {mode === 'login'
+              ? '登录盘根'
+              : mode === 'register'
+                ? '注册盘根'
+                : mode === 'reset-request'
+                  ? '找回密码'
+                  : '重置密码'}
+          </h1>
         </div>
 
         {mode === 'reset-request' && (
-          <label className="mb-4 block">
+          <label className="mb-4 block" htmlFor="frontlife-reset-email">
             <span className="mb-1.5 block text-sm font-medium text-ink-secondary">邮箱</span>
-            <div className="flex h-11 items-center gap-2 rounded-lg border border-border bg-bg-subtle px-3 focus-within:border-sage">
-              <Mail size={16} className="text-ink-muted" />
+            <div className="ux-single-stroke ux-focus-shell flex h-11 items-center gap-2 bg-bg-subtle px-3" data-ux-single-stroke="true">
+              <Mail size={16} className="text-ink-muted" aria-hidden="true" />
               <input
+                ref={resetEmailRef}
                 id="frontlife-reset-email"
                 name="email"
+                type="email"
+                required
                 value={resetEmail}
-                onChange={(event) => setResetEmail(event.target.value)}
+                onChange={(event) => {
+                  setResetEmail(event.target.value);
+                  if (invalidField === 'frontlife-reset-email') setInvalidField(null);
+                }}
+                onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+                onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+                onKeyDown={handleImeKeyDown}
+                aria-invalid={invalidField === 'frontlife-reset-email' ? 'true' : 'false'}
+                aria-describedby={invalidField === 'frontlife-reset-email' ? 'frontlife-login-error' : undefined}
                 className="h-full flex-1 bg-transparent text-sm outline-none"
                 autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
               />
             </div>
           </label>
@@ -195,30 +292,44 @@ export default function LoginPage() {
 
         {mode === 'reset-confirm' && (
           <>
-            <label className="mb-4 block">
+            <label className="mb-4 block" htmlFor="frontlife-new-password">
               <span className="mb-1.5 block text-sm font-medium text-ink-secondary">新密码</span>
-              <div className="flex h-11 items-center gap-2 rounded-lg border border-border bg-bg-subtle px-3 focus-within:border-sage">
-                <Lock size={16} className="text-ink-muted" />
+              <div className="ux-single-stroke ux-focus-shell flex h-11 items-center gap-2 bg-bg-subtle px-3" data-ux-single-stroke="true">
+                <Lock size={16} className="text-ink-muted" aria-hidden="true" />
                 <input
+                  ref={newPasswordRef}
                   id="frontlife-new-password"
                   name="newPassword"
+                  required
                   value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
+                  onChange={(event) => {
+                    setNewPassword(event.target.value);
+                    if (invalidField === 'frontlife-new-password') setInvalidField(null);
+                  }}
+                  aria-invalid={invalidField === 'frontlife-new-password' ? 'true' : 'false'}
+                  aria-describedby={invalidField === 'frontlife-new-password' ? 'frontlife-login-error' : undefined}
                   type="password"
                   className="h-full flex-1 bg-transparent text-sm outline-none"
                   autoComplete="new-password"
                 />
               </div>
             </label>
-            <label className="mb-4 block">
+            <label className="mb-4 block" htmlFor="frontlife-confirm-password">
               <span className="mb-1.5 block text-sm font-medium text-ink-secondary">确认新密码</span>
-              <div className="flex h-11 items-center gap-2 rounded-lg border border-border bg-bg-subtle px-3 focus-within:border-sage">
-                <Lock size={16} className="text-ink-muted" />
+              <div className="ux-single-stroke ux-focus-shell flex h-11 items-center gap-2 bg-bg-subtle px-3" data-ux-single-stroke="true">
+                <Lock size={16} className="text-ink-muted" aria-hidden="true" />
                 <input
+                  ref={confirmPasswordRef}
                   id="frontlife-confirm-password"
                   name="confirmPassword"
+                  required
                   value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    if (invalidField === 'frontlife-confirm-password') setInvalidField(null);
+                  }}
+                  aria-invalid={invalidField === 'frontlife-confirm-password' ? 'true' : 'false'}
+                  aria-describedby={invalidField === 'frontlife-confirm-password' ? 'frontlife-login-error' : undefined}
                   type="password"
                   className="h-full flex-1 bg-transparent text-sm outline-none"
                   autoComplete="new-password"
@@ -230,49 +341,77 @@ export default function LoginPage() {
 
         {mode === 'login' || mode === 'register' ? (
           <>
-            <label className="mb-4 block">
+            <label className="mb-4 block" htmlFor="frontlife-username">
               <span className="mb-1.5 block text-sm font-medium text-ink-secondary">
                 {mode === 'login' ? '用户名或邮箱' : '用户名'}
               </span>
-              <div className="flex h-11 items-center gap-2 rounded-lg border border-border bg-bg-subtle px-3 focus-within:border-sage">
-                <User size={16} className="text-ink-muted" />
+              <div className="ux-single-stroke ux-focus-shell flex h-11 items-center gap-2 bg-bg-subtle px-3" data-ux-single-stroke="true">
+                <User size={16} className="text-ink-muted" aria-hidden="true" />
                 <input
+                  ref={usernameRef}
                   id="frontlife-username"
                   name="username"
+                  required
                   value={username}
-                  onChange={(event) => setUsername(event.target.value)}
+                  onChange={(event) => {
+                    usernameValRef.current = event.target.value;
+                    setUsername(event.target.value);
+                    if (invalidField === 'frontlife-username') setInvalidField(null);
+                  }}
+                  onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+                  onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+                  onKeyDown={handleImeKeyDown}
+                  aria-invalid={invalidField === 'frontlife-username' ? 'true' : 'false'}
+                  aria-describedby={invalidField === 'frontlife-username' ? 'frontlife-login-error' : undefined}
                   className="h-full flex-1 bg-transparent text-sm outline-none"
                   autoComplete="username"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
               </div>
             </label>
 
             {mode === 'register' && (
-              <label className="mb-4 block">
+              <label className="mb-4 block" htmlFor="frontlife-email">
                 <span className="mb-1.5 block text-sm font-medium text-ink-secondary">邮箱（可选）</span>
-                <div className="flex h-11 items-center gap-2 rounded-lg border border-border bg-bg-subtle px-3 focus-within:border-sage">
-                  <Mail size={16} className="text-ink-muted" />
+                <div className="ux-single-stroke ux-focus-shell flex h-11 items-center gap-2 bg-bg-subtle px-3" data-ux-single-stroke="true">
+                  <Mail size={16} className="text-ink-muted" aria-hidden="true" />
                   <input
                     id="frontlife-email"
                     name="email"
+                    type="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
+                    onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+                    onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+                    onKeyDown={handleImeKeyDown}
                     className="h-full flex-1 bg-transparent text-sm outline-none"
                     autoComplete="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                   />
                 </div>
               </label>
             )}
 
-            <label className="mb-4 block">
+            <label className="mb-4 block" htmlFor="frontlife-password">
               <span className="mb-1.5 block text-sm font-medium text-ink-secondary">密码</span>
-              <div className="flex h-11 items-center gap-2 rounded-lg border border-border bg-bg-subtle px-3 focus-within:border-sage">
-                <Lock size={16} className="text-ink-muted" />
+              <div className="ux-single-stroke ux-focus-shell flex h-11 items-center gap-2 bg-bg-subtle px-3" data-ux-single-stroke="true">
+                <Lock size={16} className="text-ink-muted" aria-hidden="true" />
                 <input
+                  ref={passwordRef}
                   id="frontlife-password"
                   name="password"
+                  required
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (invalidField === 'frontlife-password') setInvalidField(null);
+                  }}
+                  aria-invalid={invalidField === 'frontlife-password' ? 'true' : 'false'}
+                  aria-describedby={invalidField === 'frontlife-password' ? 'frontlife-login-error' : undefined}
                   type="password"
                   className="h-full flex-1 bg-transparent text-sm outline-none"
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -287,9 +426,10 @@ export default function LoginPage() {
                   onClick={() => {
                     setMode('reset-request');
                     setError('');
+                    setInvalidField(null);
                     setSuccessMessage('');
                   }}
-                  className="text-sm text-sage transition-colors hover:text-sage-dark"
+                  className="ux-paint-transition inline-flex min-h-9 items-center px-1 text-sm text-sage hover:text-sage-dark"
                 >
                   忘记密码？
                 </button>
@@ -297,13 +437,13 @@ export default function LoginPage() {
             )}
 
             {mode === 'register' && (
-              <div className="mb-4 rounded-lg border border-border bg-bg-subtle px-3 py-3">
+              <div className="mb-4 rounded-xl bg-bg-subtle px-3.5 py-3">
                 <label className="flex items-start gap-3 text-sm leading-6 text-ink-secondary">
                   <input
                     type="checkbox"
                     checked={consentAccepted}
                     onChange={(event) => setConsentAccepted(event.target.checked)}
-                    className="mt-1 h-4 w-4 rounded border-border text-sage focus:ring-sage"
+                    className="mt-1 h-4 w-4 accent-sage"
                   />
                   <span>
                     我已阅读并同意
@@ -317,17 +457,17 @@ export default function LoginPage() {
                     。
                   </span>
                 </label>
-                <div className="mt-2 flex items-center gap-2 text-xs text-ink-muted">
+                <div className="ux-tabular mt-2 flex items-center gap-2 text-xs text-ink-muted" data-tabular="true">
                   {legalLoading ? (
                     <>
-                      <FileText size={14} />
+                      <FileText size={14} aria-hidden="true" />
                       正在读取协议版本...
                     </>
                   ) : legalError ? (
                     <span className="text-rose-custom">{legalError}</span>
                   ) : (
                     <>
-                      <CheckCircle size={14} className="text-sage" />
+                      <CheckCircle size={14} className="text-sage" aria-hidden="true" />
                       当前协议版本：
                       {getLatestConsentVersion(legalDocuments) ?? '待加载'}
                     </>
@@ -339,29 +479,44 @@ export default function LoginPage() {
         ) : null}
 
         {error && (
-          <div className="mb-4 rounded-lg border border-rose-light bg-rose-light px-3 py-2 text-sm text-rose-custom">
+          <div
+            id="frontlife-login-error"
+            role="status"
+            aria-live="polite"
+            className="missing-guidance mb-4 rounded-lg bg-rose-light px-3 py-2 text-sm text-rose-custom"
+          >
             {error}
           </div>
         )}
 
         {successMessage && (
-          <div className="mb-4 rounded-lg border border-sage-light bg-sage-light px-3 py-2 text-sm text-sage-dark">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 rounded-lg bg-sage-light px-3 py-2 text-sm text-sage-dark"
+          >
             {successMessage}
           </div>
         )}
 
         <button
-          disabled={submitting}
+          id="frontlife-login-submit"
+          type="submit"
+          aria-busy={submitting}
           className={cn(
-            'h-11 w-full rounded-lg text-sm font-semibold text-white transition-colors',
+            'ux-btn-squish h-11 w-full rounded-lg text-sm font-semibold text-white',
             submitting ? 'bg-ink-faint' : 'bg-sage hover:bg-sage-dark',
           )}
         >
-          {submitting ? '提交中...' :
-           mode === 'login' ? '登录' :
-           mode === 'register' ? '注册' :
-           mode === 'reset-request' ? '发送重置链接' :
-           '重置密码'}
+          {submitting
+            ? '提交中...'
+            : mode === 'login'
+              ? '登录'
+              : mode === 'register'
+                ? '注册'
+                : mode === 'reset-request'
+                  ? '发送重置链接'
+                  : '重置密码'}
         </button>
 
         <div className="mt-4 flex gap-3">
@@ -371,13 +526,14 @@ export default function LoginPage() {
               onClick={() => {
                 setMode('login');
                 setError('');
+                setInvalidField(null);
                 setSuccessMessage('');
                 setNewPassword('');
                 setConfirmPassword('');
               }}
-              className="flex h-9 flex-1 items-center justify-center gap-1 text-sm text-ink-muted transition-colors hover:text-sage"
+              className="ux-paint-transition flex min-h-9 flex-1 items-center justify-center gap-1 text-sm text-ink-muted hover:text-sage"
             >
-              <ArrowLeft size={14} />
+              <ArrowLeft size={14} aria-hidden="true" />
               返回登录
             </button>
           ) : (
@@ -386,9 +542,10 @@ export default function LoginPage() {
               onClick={() => {
                 setMode(mode === 'login' ? 'register' : 'login');
                 setError('');
+                setInvalidField(null);
                 setSuccessMessage('');
               }}
-              className="h-9 w-full text-center text-sm text-ink-muted transition-colors hover:text-sage"
+              className="ux-paint-transition min-h-9 w-full text-center text-sm text-ink-muted hover:text-sage"
             >
               {mode === 'login' ? '没有账号？去注册' : '已有账号？去登录'}
             </button>

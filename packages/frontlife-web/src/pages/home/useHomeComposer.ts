@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '@dianzi/shared';
 import type { PostTag } from '@/constants/post';
 import { api, type SpaceSummary } from '@/services/api';
+import { frontlifeEpisodeLogger } from '@/services/uxGuard';
 import { parseComposerParams } from './composerParams';
 
 const RECOMMENDED_SPACE_IDS = ['arrival', 'food', 'academic', 'print'];
@@ -21,6 +22,7 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
   const [spaces, setSpaces] = useState<SpaceSummary[]>([]);
   const [spacesError, setSpacesError] = useState('');
   const [postError, setPostError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const prefillKeyRef = useRef<string | null>(null);
 
   const visibleSpaces = RECOMMENDED_SPACE_IDS
@@ -78,14 +80,27 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
     }
   }, [canPost, searchParams]);
 
-  const publishPost = async () => {
+  const publishPost = async (): Promise<boolean> => {
+    if (submitting) return false;
     const content = postContent.trim();
-    if (!content) return;
+    if (!content) {
+      setPostError('请先写下想分享或求助的内容。');
+      frontlifeEpisodeLogger.record({
+        action: 'frontlife_composer_publish',
+        tier: 'L2',
+        outcome: 'recovered',
+        durationMs: 0,
+        triggers: ['empty_composer_validation'],
+      });
+      return false;
+    }
     if (!postSpaceId) {
       setPostError('空间列表尚未加载完成，请稍后重试。');
-      return;
+      return false;
     }
     setPostError('');
+    setSubmitting(true);
+    const startedAt = Date.now();
     try {
       const result = await api.createPost({
         spaceId: postSpaceId,
@@ -93,11 +108,29 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
         tags: [postTag],
         authorName: userName ?? '张同学',
       });
+      frontlifeEpisodeLogger.record({
+        action: 'frontlife_composer_publish',
+        tier: 'L2',
+        outcome: 'completed',
+        durationMs: Date.now() - startedAt,
+        meta: { spaceId: result.post.spaceId, tag: postTag },
+      });
       setPostContent('');
       setWriteOpen(false);
       onPosted(result.post.spaceId);
+      return true;
     } catch (err) {
+      frontlifeEpisodeLogger.record({
+        action: 'frontlife_composer_publish',
+        tier: 'L2',
+        outcome: 'abandoned',
+        durationMs: Date.now() - startedAt,
+        infraCode: 'server_5xx',
+      });
       setPostError(getErrorMessage(err, '发布失败，请稍后重试。'));
+      return false;
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -113,6 +146,8 @@ export function useHomeComposer({ searchParams, canPost, userName, onPosted }: U
     spaces,
     spacesError,
     postError,
+    setPostError,
+    submitting,
     homeSpaces,
     loadSpaces,
     publishPost,

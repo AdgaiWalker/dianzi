@@ -1,4 +1,4 @@
-import { getErrorMessage } from '@dianzi/shared';
+import { buildGuardedAiPrompt, getErrorMessage, sanitizeCredentials } from '@dianzi/shared';
 
 import type {
   ArticleDetail,
@@ -263,7 +263,7 @@ export const articlesApi = {
     });
   },
 
-  generateArticleDraft(input: { topic: string; spaceTitle?: string }) {
+  generateArticleDraft(input: { topic: string; spaceTitle?: string; signal?: AbortSignal }) {
     type GatewayChatPayload = {
       mode?: 'ai' | 'demo';
       fallbackReason?: string;
@@ -274,17 +274,25 @@ export const articlesApi = {
       }>;
     };
 
+    const guardedPrompt = buildGuardedAiPrompt({
+      platform: 'dianzi-frontlife-web',
+      stage: 'campus_write',
+      context: { space: input.spaceTitle ?? '未指定' },
+      instruction: `请为校园知识库写一篇文章草稿。主题：${input.topic}。`,
+    });
+
     return request<GatewayChatPayload | ApiEnvelope<GatewayChatPayload>>('/api/ai-gateway/chat', {
       method: 'POST',
       authIntent: 'write',
+      signal: input.signal,
       body: JSON.stringify({
         messages: [
           {
             role: 'user',
-            content: `请为校园知识库写一篇文章草稿。主题：${input.topic}。空间：${input.spaceTitle ?? '未指定'}。`,
+            content: guardedPrompt,
           },
         ],
-        goal: input.topic,
+        goal: sanitizeCredentials(input.topic),
         scenario: 'campus_write',
         max_tokens: 1000,
       }),
@@ -421,12 +429,18 @@ export const searchApi = {
     });
   },
 
-  async searchAiStream(query: string, onDelta: (delta: string) => void) {
+  async searchAiStream(query: string, onDelta: (delta: string) => void, signal?: AbortSignal) {
     let response: Response;
+    const guardedPrompt = buildGuardedAiPrompt({
+      platform: 'dianzi-frontlife-web',
+      stage: 'campus_search',
+      instruction: `请基于校园知识库语境回答这个问题，并提醒用户核对本地信息：${query}`,
+    });
 
     try {
       response = await fetch(`${baseURL}/api/ai-gateway/chat`, {
         method: 'POST',
+        signal,
         headers: {
           'Content-Type': 'application/json',
           'x-pangen-site': FRONTLIFE_SITE,
@@ -436,18 +450,21 @@ export const searchApi = {
           messages: [
             {
               role: 'user',
-              content: `请基于校园知识库语境回答这个问题，并提醒用户核对本地信息：${query}`,
+              content: guardedPrompt,
             },
           ],
-          goal: query,
+          goal: sanitizeCredentials(query),
           scenario: 'campus_search',
           max_tokens: 800,
         }),
       });
     } catch (err) {
+      if (signal?.aborted) return;
       const message = getErrorMessage(err, '');
       throw new ApiError(toReadableApiMessage(message), 0);
     }
+
+    if (signal?.aborted) return;
 
     if (!response.ok || !response.body) {
       const payload = (await response.json().catch(() => null)) as unknown;
@@ -467,12 +484,14 @@ export const searchApi = {
         fallbackReason?: string;
       };
     };
+    if (signal?.aborted) return;
     if (payload.data?.mode === 'demo') {
       trackCampusEvent('campus_ai_fallback', { query, fallbackReason: payload.data.fallbackReason ?? 'unknown' });
     }
     const text = payload.data?.choices?.[0]?.message?.content?.trim() || 'AI 回答暂不可用，请先查看本地搜索结果。';
     const step = 24;
     for (let index = 0; index < text.length; index += step) {
+      if (signal?.aborted) return;
       onDelta(text.slice(index, index + step));
     }
   },

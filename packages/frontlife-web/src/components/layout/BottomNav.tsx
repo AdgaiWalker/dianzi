@@ -22,26 +22,31 @@ export default function BottomNav() {
           : 'home';
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 flex h-bottom-nav-h items-center justify-around border-t border-border-light bg-white/98 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+    <nav
+      aria-label="底部导航"
+      className="fixed bottom-0 left-0 right-0 z-50 flex h-bottom-nav-h items-center justify-around border-t border-border-light bg-white/98 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl ux-hairline md:hidden"
+    >
       {items.map((item) => {
         const Icon = item.icon;
         const active = currentRoute === item.id;
         return (
           <button
             key={item.id}
+            type="button"
             onClick={() => navigate(item.path)}
+            aria-current={active ? 'page' : undefined}
             className={cn(
-              'flex flex-col items-center gap-0.5 px-4 py-1.5 transition-colors',
-              active ? 'text-sage' : 'text-ink-muted'
+              'ux-btn-squish flex min-h-11 min-w-14 flex-col items-center justify-center gap-0.5 rounded-lg px-3 py-1',
+              active ? 'text-sage' : 'text-ink-muted',
             )}
           >
-            <Icon size={20} strokeWidth={active ? 2.5 : 2} />
-            <span className={cn('text-[10px]', active && 'font-semibold')}>
+            <Icon size={20} strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
+            <span className={cn('text-[11px]', active && 'font-semibold')}>
               {item.label}
             </span>
           </button>
         );
       })}
-    </div>
+    </nav>
   );
 }

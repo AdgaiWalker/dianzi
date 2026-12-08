@@ -56,17 +56,20 @@ export function ArticleEditorPanel({
       {error && <div className="text-sm text-rose-custom">{error}</div>}
       <div className="flex gap-2">
         <button
-          onClick={onSubmit}
-          disabled={submitting}
-          className="inline-flex h-10 items-center justify-center rounded-lg bg-sage px-4 text-sm font-medium text-white disabled:bg-ink-faint"
+          type="button"
+          onClick={() => {
+            if (!submitting) onSubmit();
+          }}
+          aria-busy={submitting}
+          className="ux-btn-squish inline-flex h-10 items-center justify-center rounded-lg bg-sage px-4 text-sm font-medium text-white hover:bg-sage-dark"
         >
-          {submitting && <LoaderCircle size={15} className="mr-1.5 animate-spin" />}
+          {submitting && <LoaderCircle size={15} className="mr-1.5 animate-spin" aria-hidden="true" />}
           保存更改
         </button>
         <button
+          type="button"
           onClick={onCancel}
-          disabled={submitting}
-          className="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-ink-secondary hover:bg-bg-subtle"
+          className="ux-btn-squish inline-flex h-10 items-center justify-center rounded-lg bg-bg-subtle px-4 text-sm font-medium text-ink-secondary hover:text-ink"
         >
           取消
         </button>

@@ -1,17 +1,19 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { AlertTriangle, Inbox, LoaderCircle } from 'lucide-react';
 
 export function LoadingState({ label = '加载中...' }: { label?: string }) {
+  const step = (index: number): CSSProperties => ({ '--ux-skel-i': index }) as CSSProperties;
+
   return (
-    <div className="rounded-2xl border border-border-light bg-surface p-6">
-      <div className="flex items-center gap-3 text-sm text-ink-muted">
-        <LoaderCircle size={18} className="animate-spin text-sage" />
-        {label}
+    <div className="border-y border-border-light py-6 ux-hairline" role="status" aria-live="polite">
+      <div className="flex items-center gap-2.5 text-sm text-ink-muted">
+        <LoaderCircle size={16} className="animate-spin text-sage" aria-hidden="true" />
+        <span>{label}</span>
       </div>
-      <div className="mt-5 space-y-3">
-        <div className="h-4 w-3/5 rounded-full bg-bg-subtle" />
-        <div className="h-4 w-4/5 rounded-full bg-bg-subtle" />
-        <div className="h-4 w-2/5 rounded-full bg-bg-subtle" />
+      <div className="mt-4 space-y-3" aria-hidden="true">
+        <div className="ux-skeleton h-4 w-3/5" data-motion="wave" style={step(0)} />
+        <div className="ux-skeleton h-4 w-4/5" data-motion="wave" style={step(1)} />
+        <div className="ux-skeleton h-4 w-2/5" data-motion="wave" style={step(2)} />
       </div>
     </div>
   );
@@ -33,28 +35,30 @@ export function ErrorState({
   backLabel?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-rose-light bg-rose-light p-6 text-rose-custom">
+    <div className="rounded-xl bg-rose-light p-5 text-rose-custom" role="status" aria-live="polite">
       <div className="flex items-start gap-3">
-        <AlertTriangle size={20} className="mt-1 shrink-0" />
+        <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
         <div className="min-w-0">
-          <div className="break-words font-display text-[20px] font-bold">{title}</div>
-          <p className="mt-2 break-words text-sm leading-6">{message}</p>
+          <div className="break-words font-display text-[18px] font-bold">{title}</div>
+          <p className="mt-1.5 break-words text-sm leading-6">{message}</p>
         </div>
       </div>
       {(onRetry || onBack) && (
-        <div className="mt-5 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           {onRetry && (
             <button
+              type="button"
               onClick={onRetry}
-              className="rounded-lg bg-rose-custom px-4 py-2 text-sm font-semibold text-white"
+              className="ux-btn-squish inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-custom px-4 py-2 text-sm font-semibold text-white"
             >
               {retryLabel}
             </button>
           )}
           {onBack && (
             <button
+              type="button"
               onClick={onBack}
-              className="rounded-lg border border-rose-custom/30 bg-white/70 px-4 py-2 text-sm font-semibold text-rose-custom"
+              className="ux-btn-squish inline-flex min-h-10 items-center justify-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-rose-custom"
             >
               {backLabel}
             </button>
@@ -75,13 +79,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-border-light bg-surface p-6 text-center">
-      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-bg-subtle text-ink-muted">
-        <Inbox size={20} />
+    <div className="border-y border-border-light py-8 text-center ux-hairline">
+      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-bg-subtle text-ink-muted" aria-hidden="true">
+        <Inbox size={18} />
       </div>
-      <div className="mt-3 font-display text-[18px] font-bold text-ink">{title}</div>
-      {description && <p className="mx-auto mt-2 max-w-[460px] text-sm leading-6 text-ink-muted">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+      <div className="mt-3 font-display text-[17px] font-bold text-ink">{title}</div>
+      {description && <p className="mx-auto mt-1.5 max-w-[440px] text-sm leading-6 text-ink-muted">{description}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
