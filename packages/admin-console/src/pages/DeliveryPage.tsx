@@ -10,7 +10,7 @@ import { getEmailDeliveries } from "../services/api";
 export function DeliveryPage({ site, token }: PageProps) {
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const load = useCallback(() => getEmailDeliveries(site, token), [site, token]);
+  const load = useCallback((signal?: AbortSignal) => getEmailDeliveries(site, token, signal), [site, token]);
   const resource = useApiResource(load);
   const items: EmailDeliveryRecord[] = resource.data?.deliveries ?? [];
 
@@ -20,20 +20,29 @@ export function DeliveryPage({ site, token }: PageProps) {
 
   return (
     <PageShell title="通知投递">
-      <DataState loading={resource.loading} error={resource.error} empty={items.length === 0} emptyText="暂无投递记录" onRetry={resource.refresh}>
+      <DataState
+        loading={resource.loading}
+        error={resource.error}
+        empty={items.length === 0}
+        emptyText="暂无投递记录"
+        onRetry={resource.refresh}
+        onCancel={resource.cancel}
+      >
         <div className="table-list">
           {paged.map((item) => (
             <div className="table-row" key={item.id}>
               <div>
-                <div className="font-medium">{item.subject}</div>
-                <div className="text-sm text-neutral-500">
-                  {item.to}
-                  <span className={`ml-2 inline-block rounded px-1.5 py-0.5 text-xs font-medium ${item.status === "sent" ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
+                <div className="font-medium text-ink">{item.subject}</div>
+                <div className="mt-0.5 text-sm text-neutral-500">
+                  {item.to} ·{" "}
+                  <span className={item.status === "sent" ? "font-semibold text-teal" : "font-semibold text-rust"}>
                     {item.status === "sent" ? "已发送" : item.status}
                   </span>
                 </div>
               </div>
-              <span className="text-sm text-neutral-500">{new Date(item.createdAt).toLocaleString("zh-CN")}</span>
+              <span className="log-time ux-tabular text-xs text-neutral-500" data-tabular="true">
+                {new Date(item.createdAt).toLocaleString("zh-CN")}
+              </span>
             </div>
           ))}
         </div>

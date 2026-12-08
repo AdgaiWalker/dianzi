@@ -1,22 +1,43 @@
-import { Suspense, lazy, useState, type FormEvent } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
 import {
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import {
+  Activity,
   BarChart3,
   Bell,
+  ChevronDown,
   CreditCard,
+  Eye,
+  EyeOff,
   FileText,
-  KeyRound,
   LayoutDashboard,
   LogIn,
   LogOut,
+  RefreshCw,
   ScrollText,
   Settings,
   ShieldCheck,
   UserX,
   Users,
+  X,
 } from "lucide-react";
 import { getErrorMessage, type SiteContext } from "@dianzi/shared";
+import { CheckupDrawer } from "./components/CheckupDrawer";
 import { readSession, isAdminRole } from "./lib/session";
+import {
+  adminEpisodeLogger,
+  triggerBackgroundSync,
+  useDirtyInput,
+  useImeGuard,
+} from "./lib/ux";
 import type { AdminSession } from "./types";
 import { loginAdmin } from "./services/api";
 
@@ -34,11 +55,14 @@ const DeliveryPage = lazy(() => import("./pages/DeliveryPage").then((m) => ({ de
 const ConfigPage = lazy(() => import("./pages/ConfigPage").then((m) => ({ default: m.ConfigPage })));
 const BillingPage = lazy(() => import("./pages/BillingPage").then((m) => ({ default: m.BillingPage })));
 
-const navItems = [
+const primaryNavItems = [
   { to: "/", label: "总览", icon: LayoutDashboard },
   { to: "/review", label: "审核队列", icon: ShieldCheck },
   { to: "/users", label: "用户管理", icon: Users },
   { to: "/content", label: "内容管理", icon: FileText },
+];
+
+const secondaryNavItems = [
   { to: "/compliance", label: "合规处理", icon: UserX },
   { to: "/audit", label: "审计日志", icon: ScrollText },
   { to: "/deliveries", label: "通知投递", icon: Bell },
@@ -49,9 +73,29 @@ const navItems = [
 ];
 
 const concreteSites: Array<Exclude<SiteContext, "all">> = ["cn", "com"];
+
+function RouteSkeleton() {
+  return (
+    <div className="stage-shell mx-auto max-w-6xl space-y-3 py-4" aria-busy="true">
+      {[0, 1, 2].map((index) => (
+        <div
+          key={index}
+          className="ux-skeleton h-12 w-full"
+          data-motion="wave"
+          style={{ "--ux-skel-i": index } as CSSProperties}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
+  const location = useLocation();
   const [session, setSession] = useState<AdminSession | null>(() => readSession());
   const [site, setSite] = useState<SiteContext>(() => readSession()?.user.site ?? "cn");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [checkupOpen, setCheckupOpen] = useState(false);
 
   const saveSession = (nextSession: AdminSession) => {
     setSession(nextSession);
@@ -60,6 +104,12 @@ export default function App() {
   };
 
   const logout = () => {
+    adminEpisodeLogger.record({
+      action: "admin_logout",
+      tier: "L2",
+      outcome: "completed",
+      durationMs: 0,
+    });
     setSession(null);
     localStorage.removeItem("admin_session");
   };
@@ -73,40 +123,73 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-line bg-white px-4 py-5 lg:block">
-        <div className="mb-8 flex items-center gap-3 px-2">
-          <ShieldCheck className="h-7 w-7 text-teal" aria-hidden="true" />
-          <div>
-            <div className="text-base font-semibold">盘根统一后台</div>
-            <div className="text-xs text-neutral-500">admin-console</div>
-          </div>
+      <aside className="fixed inset-y-0 left-0 hidden w-60 border-r border-line bg-paper px-4 py-6 lg:block">
+        <div className="mb-8 flex items-center gap-2.5 px-3">
+          <ShieldCheck className="h-6 w-6 shrink-0 text-teal" aria-hidden="true" />
+          <span className="text-base font-semibold tracking-tight text-ink">点子统一后台</span>
         </div>
-        <nav className="space-y-1">
-          {navItems.map((item) => (
+
+        <nav aria-label="主导航" className="space-y-1">
+          {primaryNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === "/"}
               className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
             >
-              <item.icon className="h-4 w-4" aria-hidden="true" />
+              <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               {item.label}
             </NavLink>
           ))}
+
+          <div className="pt-3">
+            <button
+              type="button"
+              className="quiet-button ux-btn-squish w-full justify-between"
+              aria-expanded={moreOpen}
+              aria-controls="admin-secondary-nav"
+              onClick={() => setMoreOpen((prev) => !prev)}
+            >
+              <span>更多</span>
+              <ChevronDown
+                className={`h-4 w-4 ${moreOpen ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            <div id="admin-secondary-nav" hidden={!moreOpen} className="mt-1 space-y-1">
+              {secondaryNavItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
+                >
+                  <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+          </div>
         </nav>
       </aside>
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-line bg-white/95 px-4 py-3 backdrop-blur md:px-6">
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-neutral-600">当前站点</span>
-              <div className="segmented">
+      <div className="lg:pl-60">
+        <header className="sticky top-0 z-20 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur md:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-medium text-neutral-500">站点</span>
+              <div
+                className="segmented ux-single-stroke"
+                data-ux-single-stroke="true"
+                role="group"
+                aria-label="当前站点"
+              >
                 {allowedSites.map((item) => (
                   <button
                     key={item}
-                    className={item === effectiveSite ? "segmented-active" : "segmented-button"}
+                    className={`${item === effectiveSite ? "segmented-active" : "segmented-button"} ux-btn-squish`}
                     type="button"
+                    aria-pressed={item === effectiveSite}
                     onClick={() => setSite(item)}
                   >
                     {item}
@@ -114,34 +197,78 @@ export default function App() {
                 ))}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="user-chip">
-                <KeyRound className="h-4 w-4 text-teal" aria-hidden="true" />
+
+            <div className="flex flex-wrap items-center gap-1.5 text-sm">
+              <span className="px-2 text-xs text-neutral-600">
                 {session.user.name} · {session.user.role}
               </span>
-              <button className="ghost-button" type="button" onClick={logout}>
+              <button
+                className="quiet-button ux-btn-squish"
+                type="button"
+                aria-label="平滑刷新数据"
+                onClick={() => triggerBackgroundSync({ source: "header_refresh" })}
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                刷新
+              </button>
+              <button
+                className="quiet-button ux-btn-squish"
+                type="button"
+                aria-label="打开体验体检单"
+                onClick={() => setCheckupOpen(true)}
+              >
+                <Activity className="h-4 w-4" aria-hidden="true" />
+                体检
+              </button>
+              <button className="quiet-button ux-btn-squish" type="button" onClick={logout}>
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 退出
               </button>
             </div>
           </div>
-          <nav className="mt-3 flex gap-2 overflow-x-auto lg:hidden">
-            {navItems.map((item) => (
+
+          <nav aria-label="移动端主导航" className="mt-3 flex items-center gap-2 overflow-x-auto lg:hidden">
+            {primaryNavItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.to === "/"}
                 className={({ isActive }) => (isActive ? "mobile-nav-link active" : "mobile-nav-link")}
               >
-                <item.icon className="h-4 w-4" aria-hidden="true" />
+                <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {item.label}
               </NavLink>
             ))}
+            <button
+              type="button"
+              className="mobile-nav-link ux-btn-squish"
+              aria-expanded={mobileMoreOpen}
+              onClick={() => setMobileMoreOpen((prev) => !prev)}
+            >
+              更多
+              <ChevronDown className={`h-4 w-4 ${mobileMoreOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+            </button>
           </nav>
+
+          {mobileMoreOpen && (
+            <nav aria-label="移动端更多导航" className="mt-2 flex flex-wrap gap-2 lg:hidden">
+              {secondaryNavItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) => (isActive ? "mobile-nav-link active" : "mobile-nav-link")}
+                  onClick={() => setMobileMoreOpen(false)}
+                >
+                  <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+          )}
         </header>
 
-        <main className="px-4 py-6 md:px-6">
-          <Suspense fallback={<div className="state-block">正在加载页面…</div>}>
+        <main className="px-4 py-6 md:px-8">
+          <Suspense fallback={<RouteSkeleton />}>
             <Routes>
               <Route path="/" element={<Dashboard site={effectiveSite} token={session.token} />} />
               <Route path="/review" element={<ReviewQueue site={effectiveSite} token={session.token} />} />
@@ -160,80 +287,341 @@ export default function App() {
           </Suspense>
         </main>
       </div>
+
+      <CheckupDrawer
+        open={checkupOpen}
+        site={effectiveSite}
+        route={location.pathname}
+        onClose={() => setCheckupOpen(false)}
+      />
     </div>
   );
 }
 
-function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => void }) {
+export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => void }) {
   const [site, setSite] = useState<Exclude<SiteContext, "all">>("cn");
   const [account, setAccount] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [checkupOpen, setCheckupOpen] = useState(false);
+
+  const imeGuard = useImeGuard();
+  const abortRef = useRef<AbortController | null>(null);
+  const usernameRef = useRef<HTMLInputElement | null>(null);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
+
+  const usernameDirty = useDirtyInput(usernameRef, {
+    value: account,
+    onChange: (nextVal) => {
+      setAccount(nextVal);
+      if (nextVal.trim()) setUsernameError(null);
+    },
+    fallback: "",
+  });
+
+  const passwordDirty = useDirtyInput(passwordRef, {
+    value: password,
+    onChange: (nextVal) => {
+      setPassword(nextVal);
+      if (nextVal) setPasswordError(null);
+    },
+    fallback: "",
+  });
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (imeGuard.shouldBlockEnter(event)) {
+      event.preventDefault();
+    }
+  };
+
+  const cancelLogin = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setSubmitError(null);
+    adminEpisodeLogger.record({
+      action: "admin_login",
+      tier: "L2",
+      outcome: "cancelled",
+      durationMs: 0,
+      meta: { site },
+    });
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (loading) return;
+
+    const startedAt = Date.now();
+    const rawAccount = usernameRef.current?.value ?? account;
+    const rawPassword = passwordRef.current?.value ?? password;
+    if (rawAccount !== account) setAccount(rawAccount);
+    if (rawPassword !== password) setPassword(rawPassword);
+
+    const trimmedAccount = rawAccount.trim();
+    const nextUsernameError = trimmedAccount ? null : "请输入用户名或邮箱";
+    const nextPasswordError = rawPassword ? null : "请输入密码";
+
+    setUsernameError(nextUsernameError);
+    setPasswordError(nextPasswordError);
+    setSubmitError(null);
+
+    if (nextUsernameError) {
+      usernameRef.current?.focus();
+      adminEpisodeLogger.record({
+        action: "admin_login_missing_field",
+        tier: "L0",
+        outcome: "recovered",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        triggers: ["missing_account_focus"],
+      });
+      return;
+    }
+
+    if (nextPasswordError) {
+      passwordRef.current?.focus();
+      adminEpisodeLogger.record({
+        action: "admin_login_missing_field",
+        tier: "L0",
+        outcome: "recovered",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        triggers: ["missing_password_focus"],
+      });
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
-    setError(null);
 
     try {
-      const session = await loginAdmin(account, password, site);
+      const session = await loginAdmin(trimmedAccount, rawPassword, site, controller.signal);
+      if (controller.signal.aborted) return;
       if (!isAdminRole(session.user.role)) {
-        setError("当前账号没有后台访问权限");
+        setSubmitError("当前账号没有后台访问权限");
+        adminEpisodeLogger.record({
+          action: "admin_login",
+          tier: "L2",
+          outcome: "blocked",
+          durationMs: Math.max(0, Date.now() - startedAt),
+          meta: { site, reason: "insufficient_role" },
+        });
         return;
       }
+      adminEpisodeLogger.record({
+        action: "admin_login",
+        tier: "L2",
+        outcome: "direct_hit",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        defaultAttempt: "password_login",
+        meta: { site },
+      });
+      usernameDirty.resetDirty();
+      passwordDirty.resetDirty();
       onLogin(session);
     } catch (err) {
-      setError(getErrorMessage(err, "登录失败，请稍后重试"));
+      if (controller.signal.aborted) return;
+      const errText = getErrorMessage(err, "登录失败，请稍后重试");
+      setSubmitError(errText);
+      adminEpisodeLogger.record({
+        action: "admin_login",
+        tier: "L2",
+        outcome: "abandoned",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        infraCode: "server_5xx",
+        meta: { site },
+      });
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
   return (
-    <main className="grid min-h-screen place-items-center bg-paper px-4 py-8 text-ink">
-      <form className="login-panel" onSubmit={submit}>
-        <div className="mb-6 flex items-center gap-3">
-          <ShieldCheck className="h-8 w-8 text-teal" aria-hidden="true" />
-          <div>
-            <h1 className="text-xl font-semibold">盘根统一后台</h1>
-            <p className="mt-1 text-sm text-neutral-500">使用用户名或邮箱登录</p>
+    <main className="grid min-h-screen place-items-center bg-paper px-4 py-10 text-ink">
+      <div className="w-full max-w-[400px]">
+        <form
+          id="admin-login-form"
+          className="stage-shell login-stage"
+          noValidate
+          onSubmit={submit}
+        >
+          <div className="mb-7 flex items-center gap-3">
+            <ShieldCheck className="h-7 w-7 shrink-0 text-teal" aria-hidden="true" />
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">点子统一后台</h1>
           </div>
+
+          <div className="section-divider">
+            <div className="mb-4">
+              <label htmlFor="admin-login-site" className="block text-sm font-medium text-neutral-700">
+                站点
+              </label>
+              <select
+                id="admin-login-site"
+                name="site"
+                className="select-input mt-1.5 min-h-11 w-full text-base"
+                value={site}
+                onChange={(event) => setSite(event.target.value as Exclude<SiteContext, "all">)}
+              >
+                {concreteSites.map((item) => (
+                  <option key={item} value={item}>
+                    {item === "cn" ? "校园站 (cn)" : "全球站 (com)"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="mb-4">
+              <label htmlFor="admin-login-username" className="block text-sm font-medium text-neutral-700">
+                用户名或邮箱
+              </label>
+              <input
+                id="admin-login-username"
+                ref={usernameRef}
+                name="account"
+                type="text"
+                required
+                autoComplete="username"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="next"
+                className="text-input"
+                value={account}
+                aria-invalid={usernameError ? "true" : "false"}
+                aria-describedby={usernameError ? "admin-login-username-error" : undefined}
+                onCompositionStart={imeGuard.onCompositionStart}
+                onCompositionEnd={() => imeGuard.onCompositionEnd()}
+                onKeyDown={handleInputKeyDown}
+                onChange={(event) => {
+                  usernameDirty.markDirty();
+                  setAccount(event.target.value);
+                  if (event.target.value.trim()) setUsernameError(null);
+                }}
+              />
+              {usernameError && (
+                <p id="admin-login-username-error" className="error-msg" role="alert">
+                  {usernameError}
+                </p>
+              )}
+            </div>
+
+            <div className="mb-5">
+              <label htmlFor="admin-login-password" className="block text-sm font-medium text-neutral-700">
+                密码
+              </label>
+              <div
+                className="input-shell ux-single-stroke"
+                data-ux-single-stroke="true"
+                data-invalid={passwordError ? "true" : "false"}
+              >
+                <input
+                  id="admin-login-password"
+                  ref={passwordRef}
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  enterKeyHint="done"
+                  className="input-shell__field"
+                  value={password}
+                  aria-invalid={passwordError ? "true" : "false"}
+                  aria-describedby={passwordError ? "admin-login-password-error" : undefined}
+                  onCompositionStart={imeGuard.onCompositionStart}
+                  onCompositionEnd={() => imeGuard.onCompositionEnd()}
+                  onKeyDown={handleInputKeyDown}
+                  onChange={(event) => {
+                    passwordDirty.markDirty();
+                    setPassword(event.target.value);
+                    if (event.target.value) setPasswordError(null);
+                  }}
+                />
+                {password.length > 0 && (
+                  <button
+                    type="button"
+                    className="input-shell__action ux-btn-squish"
+                    aria-pressed={showPassword}
+                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+              </div>
+              {passwordError && (
+                <p id="admin-login-password-error" className="error-msg" role="alert">
+                  {passwordError}
+                </p>
+              )}
+            </div>
+
+            {submitError && (
+              <div className="error-line" role="alert">
+                {submitError}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <button
+                id="admin-login-submit"
+                className="primary-button ux-btn-squish w-full"
+                type="submit"
+                aria-busy={loading}
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                {loading ? "正在登录" : "登录后台"}
+              </button>
+
+              {loading && (
+                <button
+                  type="button"
+                  className="quiet-button ux-btn-squish w-full"
+                  onClick={cancelLogin}
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  取消登录
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            className="quiet-button ux-btn-squish text-xs"
+            onClick={() => setCheckupOpen(true)}
+          >
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+            运行体检
+          </button>
         </div>
 
-        <label className="field-label">
-          站点
-          <div className="segmented mt-2">
-            {concreteSites.map((item) => (
-              <button
-                key={item}
-                className={item === site ? "segmented-active" : "segmented-button"}
-                type="button"
-                onClick={() => setSite(item)}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </label>
-
-        <label className="field-label">
-          用户名或邮箱
-          <input className="text-input" value={account} onChange={(event) => setAccount(event.target.value)} />
-        </label>
-
-        <label className="field-label">
-          密码
-          <input className="text-input" value={password} type="password" onChange={(event) => setPassword(event.target.value)} />
-        </label>
-
-        {error && <div className="error-line">{error}</div>}
-
-        <button className="primary-button w-full" type="submit" disabled={loading}>
-          <LogIn className="h-4 w-4" aria-hidden="true" />
-          {loading ? "正在登录" : "登录后台"}
-        </button>
-      </form>
+        <CheckupDrawer
+          open={checkupOpen}
+          site={site}
+          route="/login"
+          lastError={submitError}
+          onClose={() => setCheckupOpen(false)}
+        />
+      </div>
     </main>
   );
 }

@@ -1,4 +1,6 @@
 import { useCallback, useMemo } from "react";
+import { NavLink } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 import type { AdminSummary } from "@dianzi/shared";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
@@ -7,12 +9,27 @@ import { getAdminSummary } from "../services/api";
 import type { PageProps } from "../types";
 
 export function Dashboard({ site, token }: PageProps) {
-  const load = useCallback(() => getAdminSummary(site, token), [site, token]);
+  const load = useCallback((signal?: AbortSignal) => getAdminSummary(site, token, signal), [site, token]);
   const resource = useApiResource(load);
 
   return (
-    <PageShell title="总览">
-      <DataState loading={resource.loading} error={resource.error} empty={!resource.data} emptyText="暂无后台总览数据" onRetry={resource.refresh}>
+    <PageShell
+      title="总览"
+      actions={
+        <NavLink id="admin-primary-action" to="/review" className="primary-button ux-btn-squish">
+          处理审核队列
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </NavLink>
+      }
+    >
+      <DataState
+        loading={resource.loading}
+        error={resource.error}
+        empty={!resource.data}
+        emptyText="暂无后台总览数据"
+        onRetry={resource.refresh}
+        onCancel={resource.cancel}
+      >
         {resource.data && <SummaryGrid summary={resource.data} />}
       </DataState>
     </PageShell>
@@ -31,11 +48,16 @@ function SummaryGrid({ summary }: { summary: AdminSummary }) {
   );
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="metric-strip">
       {metrics.map((item) => (
-        <div className="metric-card" key={item.label}>
-          <div className="text-sm text-neutral-500">{item.label}</div>
-          <div className="mt-2 text-3xl font-semibold">{item.value}</div>
+        <div className="metric-cell" key={item.label}>
+          <div className="text-xs font-medium text-neutral-500">{item.label}</div>
+          <div
+            className="metric-val ux-tabular mt-2 text-3xl font-semibold text-ink"
+            data-tabular="true"
+          >
+            {item.value}
+          </div>
         </div>
       ))}
     </div>

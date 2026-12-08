@@ -34,6 +34,7 @@ interface ApiResponse<T> {
 interface RequestOptions {
   method?: string;
   body?: unknown;
+  signal?: AbortSignal;
 }
 
 const baseURL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -52,6 +53,7 @@ export async function requestApi<T>(path: string, site: SiteContext, token: stri
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   const body = (await response.json().catch(() => null)) as ApiResponse<T> | null;
 
@@ -63,83 +65,124 @@ export async function requestApi<T>(path: string, site: SiteContext, token: stri
   return (body?.data ?? body) as T;
 }
 
-export function loginAdmin(account: string, password: string, site: Exclude<SiteContext, "all">) {
+export function loginAdmin(
+  account: string,
+  password: string,
+  site: Exclude<SiteContext, "all">,
+  signal?: AbortSignal,
+) {
   return requestApi<IdentitySession>("/api/identity/login", site, "", {
     method: "POST",
     body: { account, password, site },
+    signal,
   });
 }
 
-export function getAdminSummary(site: SiteContext, token: string) {
-  return requestApi<AdminSummary>("/api/admin/summary", site, token);
+export function getAdminSummary(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<AdminSummary>("/api/admin/summary", site, token, { signal });
 }
 
-export function getReviewTasks(site: SiteContext, token: string) {
-  return requestApi<{ items: ModerationTaskRecord[] }>("/api/moderation/tasks", site, token);
+export function getReviewTasks(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: ModerationTaskRecord[] }>("/api/moderation/tasks", site, token, { signal });
 }
 
-export function getReviewTask(site: SiteContext, token: string, id: string) {
-  return requestApi<ModerationTaskRecord>(`/api/moderation/tasks/${id}`, site, token);
+export function getReviewTask(site: SiteContext, token: string, id: string, signal?: AbortSignal) {
+  return requestApi<ModerationTaskRecord>(`/api/moderation/tasks/${id}`, site, token, { signal });
 }
 
-export function updateReviewTaskStatus(site: SiteContext, token: string, id: string, status: ModerationTaskRecord["status"]) {
+export function updateReviewTaskStatus(
+  site: SiteContext,
+  token: string,
+  id: string,
+  status: ModerationTaskRecord["status"],
+  signal?: AbortSignal,
+) {
   return requestApi<ModerationTaskRecord>(`/api/moderation/tasks/${id}/status`, site, token, {
     method: "PATCH",
     body: { status },
+    signal,
   });
 }
 
-export function getAuditLogs(site: SiteContext, token: string) {
-  return requestApi<{ items: AuditLogRecord[] }>("/api/admin/audit-logs", site, token);
+export function getAuditLogs(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: AuditLogRecord[] }>("/api/admin/audit-logs", site, token, { signal });
 }
 
-export function getSiteConfigs(site: SiteContext, token: string) {
-  return requestApi<{ items: SiteConfigRecord[] }>("/api/admin/site-configs", site, token);
+export function getSiteConfigs(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: SiteConfigRecord[] }>("/api/admin/site-configs", site, token, { signal });
 }
 
-export function updateSiteConfig(site: SiteContext, token: string, id: string, body: UpdateSiteConfigRequest) {
+export function updateSiteConfig(
+  site: SiteContext,
+  token: string,
+  id: string,
+  body: UpdateSiteConfigRequest,
+  signal?: AbortSignal,
+) {
   return requestApi<SiteConfigRecord>(`/api/admin/site-configs/${id}`, site, token, {
     method: "PATCH",
     body,
+    signal,
   });
 }
 
-export function getAdminUsers(site: SiteContext, token: string) {
-  return requestApi<{ items: AdminUserRecord[] }>("/api/admin/users", site, token);
+export function getAdminUsers(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: AdminUserRecord[] }>("/api/admin/users", site, token, { signal });
 }
 
-export function updateAdminUserRole(site: SiteContext, token: string, id: string, body: UpdateAdminUserRoleRequest) {
+export function updateAdminUserRole(
+  site: SiteContext,
+  token: string,
+  id: string,
+  body: UpdateAdminUserRoleRequest,
+  signal?: AbortSignal,
+) {
   return requestApi<AdminUserRecord>(`/api/admin/users/${id}/role`, site, token, {
     method: "PATCH",
     body,
+    signal,
   });
 }
 
-export function updateAdminUserStatus(site: SiteContext, token: string, id: string, body: UpdateAdminUserStatusRequest) {
+export function updateAdminUserStatus(
+  site: SiteContext,
+  token: string,
+  id: string,
+  body: UpdateAdminUserStatusRequest,
+  signal?: AbortSignal,
+) {
   return requestApi<AdminUserRecord>(`/api/admin/users/${id}/status`, site, token, {
     method: "PATCH",
     body,
+    signal,
   });
 }
 
-export function getAdminContent(site: SiteContext, token: string) {
-  return requestApi<{ items: AdminContentRecord[] }>("/api/admin/content", site, token);
+export function getAdminContent(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: AdminContentRecord[] }>("/api/admin/content", site, token, { signal });
 }
 
-export function getCompassContent(site: SiteContext, token: string) {
-  return requestApi<{ items: CompassContentRecord[] }>("/api/compass/admin/content", site, token).then((response) => ({
+export function getCompassContent(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: CompassContentRecord[] }>("/api/compass/admin/content", site, token, { signal }).then((response) => ({
     items: response.items.map(toAdminContentRecord),
   }));
 }
 
-export function getCompassContentDetail(site: SiteContext, token: string, id: string) {
-  return requestApi<CompassContentDetail>(`/api/compass/admin/content/${id}`, site, token);
+export function getCompassContentDetail(site: SiteContext, token: string, id: string, signal?: AbortSignal) {
+  return requestApi<CompassContentDetail>(`/api/compass/admin/content/${id}`, site, token, { signal });
 }
 
-export function updateCompassContentStatus(site: SiteContext, token: string, id: string, status: string) {
+export function updateCompassContentStatus(
+  site: SiteContext,
+  token: string,
+  id: string,
+  status: string,
+  signal?: AbortSignal,
+) {
   return requestApi<AdminContentRecord>(`/api/compass/admin/content/${id}/status`, site, token, {
     method: "PATCH",
     body: { status },
+    signal,
   });
 }
 
@@ -163,21 +206,22 @@ export function submitCompassContent(site: SiteContext, token: string, id: strin
   });
 }
 
-export function getAnalyticsMetrics(site: SiteContext, token: string) {
-  return requestApi<{ items: AnalyticsMetric[] }>("/api/analytics/metrics", site, token);
+export function getAnalyticsMetrics(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: AnalyticsMetric[] }>("/api/analytics/metrics", site, token, { signal });
 }
 
-export function getAnalyticsEvents(site: SiteContext, token: string) {
-  return requestApi<{ items: BehaviorEventRecord[] }>("/api/analytics/events", site, token);
+export function getAnalyticsEvents(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: BehaviorEventRecord[] }>("/api/analytics/events", site, token, { signal });
 }
 
-export function getBillingOverview(site: SiteContext, token: string) {
-  return requestApi<{ quotas: QuotaRecord[]; orders: PaymentOrderRecord[] }>("/api/billing/admin/overview", site, token);
+export function getBillingOverview(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ quotas: QuotaRecord[]; orders: PaymentOrderRecord[] }>("/api/billing/admin/overview", site, token, { signal });
 }
 
-export function confirmPaymentOrder(site: SiteContext, token: string, id: string) {
+export function confirmPaymentOrder(site: SiteContext, token: string, id: string, signal?: AbortSignal) {
   return requestApi<{ order: PaymentOrderRecord; quota: QuotaRecord }>(`/api/billing/admin/orders/${id}/confirm`, site, token, {
     method: "POST",
+    signal,
   });
 }
 
@@ -189,42 +233,57 @@ export interface EmailDeliveryRecord {
   createdAt: string;
 }
 
-export function getEmailDeliveries(site: SiteContext, token: string) {
-  return requestApi<{ deliveries: EmailDeliveryRecord[] }>("/api/notification/email-deliveries", site, token);
+export function getEmailDeliveries(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ deliveries: EmailDeliveryRecord[] }>("/api/notification/email-deliveries", site, token, { signal });
 }
 
 export type DeletionRequest = AccountDeletionRequestRecord;
 
-export function getDeletionRequests(site: SiteContext, token: string) {
-  return requestApi<{ items: DeletionRequest[] }>("/api/compliance/account-deletions", site, token);
+export function getDeletionRequests(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: DeletionRequest[] }>("/api/compliance/account-deletions", site, token, { signal });
 }
 
-export function processDeletionRequest(site: SiteContext, token: string, id: string, status: DeletionRequest["status"]) {
+export function processDeletionRequest(
+  site: SiteContext,
+  token: string,
+  id: string,
+  status: DeletionRequest["status"],
+  signal?: AbortSignal,
+) {
   return requestApi<DeletionRequest>(`/api/compliance/account-deletions/${id}/status`, site, token, {
     method: "PATCH",
     body: { status },
+    signal,
   });
 }
 
-export function exportUserDataForAdmin(site: SiteContext, token: string, userId: string) {
-  return requestApi<DataExportResponse>(`/api/compliance/admin/data-export/${userId}`, site, token);
+export function exportUserDataForAdmin(site: SiteContext, token: string, userId: string, signal?: AbortSignal) {
+  return requestApi<DataExportResponse>(`/api/compliance/admin/data-export/${userId}`, site, token, { signal });
 }
 
-export function getLegalDocuments(site: SiteContext, token: string) {
-  return requestApi<{ items: LegalDocumentRecord[] }>("/api/compliance/legal-documents", site, token);
+export function getLegalDocuments(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: LegalDocumentRecord[] }>("/api/compliance/legal-documents", site, token, { signal });
 }
 
-export function createLegalDocument(site: SiteContext, token: string, body: CreateLegalDocumentRequest) {
+export function createLegalDocument(site: SiteContext, token: string, body: CreateLegalDocumentRequest, signal?: AbortSignal) {
   return requestApi<LegalDocumentRecord>("/api/compliance/admin/legal-documents", site, token, {
     method: "POST",
     body,
+    signal,
   });
 }
 
-export function updateLegalDocumentStatus(site: SiteContext, token: string, id: string, status: LegalDocumentStatus) {
+export function updateLegalDocumentStatus(
+  site: SiteContext,
+  token: string,
+  id: string,
+  status: LegalDocumentStatus,
+  signal?: AbortSignal,
+) {
   return requestApi<LegalDocumentRecord>(`/api/compliance/admin/legal-documents/${id}/status`, site, token, {
     method: "PATCH",
     body: { status },
+    signal,
   });
 }
 
@@ -237,8 +296,8 @@ export interface FeatureFlag {
   updatedAt: string;
 }
 
-export function getFeatureFlags(site: SiteContext, token: string) {
-  return requestApi<{ items: FeatureFlag[] }>(`/api/platform/feature-flags?site=${site}`, site, token);
+export function getFeatureFlags(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: FeatureFlag[] }>(`/api/platform/feature-flags?site=${site}`, site, token, { signal });
 }
 
 export interface SearchGap {
@@ -247,8 +306,8 @@ export interface SearchGap {
   lastMissedAt: string;
 }
 
-export function getSearchGaps(site: SiteContext, token: string) {
-  return requestApi<{ items: SearchGap[] }>("/api/campus/search/gaps", site, token);
+export function getSearchGaps(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: SearchGap[] }>("/api/campus/search/gaps", site, token, { signal });
 }
 
 export interface AiCallLog {
@@ -261,12 +320,12 @@ export interface AiCallLog {
   createdAt: string;
 }
 
-export function getAiCallLogs(site: SiteContext, token: string) {
-  return requestApi<{ items: AiCallLog[] }>("/api/ai-gateway/logs", site, token);
+export function getAiCallLogs(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<{ items: AiCallLog[] }>("/api/ai-gateway/logs", site, token, { signal });
 }
 
-export function getCampusArticleDetail(site: SiteContext, token: string, id: string) {
-  return requestApi<AdminCampusArticleDetail>(`/api/campus/admin/articles/${id}`, site, token);
+export function getCampusArticleDetail(site: SiteContext, token: string, id: string, signal?: AbortSignal) {
+  return requestApi<AdminCampusArticleDetail>(`/api/campus/admin/articles/${id}`, site, token, { signal });
 }
 
 export interface ContentQualityReport {
@@ -282,8 +341,8 @@ export interface ContentQualityReport {
   };
 }
 
-export function getContentQualityReport(site: SiteContext, token: string) {
-  return requestApi<ContentQualityReport>("/api/admin/content-quality", site, token);
+export function getContentQualityReport(site: SiteContext, token: string, signal?: AbortSignal) {
+  return requestApi<ContentQualityReport>("/api/admin/content-quality", site, token, { signal });
 }
 
 function toAdminContentRecord(item: CompassContentRecord): AdminContentRecord {
