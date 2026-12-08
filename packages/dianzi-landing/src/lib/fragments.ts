@@ -15,18 +15,18 @@ export interface FragmentSpec {
 }
 
 const fragmentWords = [
+  'config',
+  'space',
+  'entry',
   'idea',
-  'next',
-  'need',
-  'risk',
-  'user',
-  'test',
-  'field',
-  'signal',
-  '反馈',
-  '协作',
-  '下一步',
-  '真实需求'
+  'guard',
+  'token',
+  'stream',
+  'schema',
+  '配置驱动',
+  '极简交互',
+  '结构化',
+  '零锁定'
 ];
 
 const MAX_FRAGMENTS = 500;

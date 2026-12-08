@@ -42,7 +42,7 @@ export interface OpeningAnimationProps {
 }
 
 export function OpeningAnimation({
-  appUrl = import.meta.env.VITE_APP_URL || '/app'
+  appUrl = import.meta.env.VITE_APP_URL || 'http://localhost:3001/'
 }: OpeningAnimationProps = {}) {
   const fragments = useMemo(() => buildFragments(), []);
   const [state, dispatch] = useReducer(
@@ -192,23 +192,23 @@ export function OpeningAnimation({
 
       <div className="opening__chrome">
         <BrandLogo compact />
-        <nav aria-label="DIANZI 官网导航">
-          <a href="#mission">使命</a>
-          <a href="#method">方法</a>
-          <a href="#preview">预览</a>
+        <nav aria-label="DIANZI 框架导航">
+          <a href="#mission">定位</a>
+          <a href="#method">核心能力</a>
+          <a href="#preview">分镜</a>
           <a className="chrome-cta ux-btn-squish" href={appUrl}>
-            进入应用
+            进入工作台
           </a>
         </nav>
       </div>
 
       <div className="opening__statement">
-        <p>创意，从一个点子开始。</p>
-        <h1>把模糊想法，推进到真实下一步。</h1>
-        <span>AI 整理问题、需求和风险，人给出试用、协作与资源回应。</span>
+        <p>DIANZI FRAMEWORK</p>
+        <h1>一套框架，适配任意协作与知识域。</h1>
+        <span>核心能力：配置驱动、极简交互、AI 结构化推进、零场景锁定。</span>
         <div className="opening__actions">
           <a id="landing-primary-cta" className="opening__cta ux-btn-squish" href={appUrl}>
-            进入点子社区
+            进入框架工作台
             <ArrowRightIcon size={16} strokeWidth={1.8} />
           </a>
         </div>

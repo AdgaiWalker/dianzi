@@ -47,7 +47,7 @@ describe('OpeningAnimation DOM lifecycle invariants (BUG-F03)', () => {
   it('OpeningAnimation leaves zero leaked timers after arbitrary pause/resume/replay/tick sequences and unmount', () => {
     fc.assert(
       fc.property(fc.array(uiStepArb, { minLength: 1, maxLength: 15 }), (steps) => {
-        const { container, unmount } = render(<OpeningAnimation appUrl="/campus" />);
+        const { container, unmount } = render(<OpeningAnimation appUrl="http://localhost:3001/" />);
         let paused = false;
 
         for (const step of steps) {
@@ -103,7 +103,7 @@ describe('OpeningAnimation DOM lifecycle invariants (BUG-F03)', () => {
     expect(container.querySelector('.opening')?.classList.contains('is-reduced-motion')).toBe(true);
     expect(container.querySelector('.impact-dot')).toBeNull();
 
-    const cta = screen.getByRole('link', { name: /进入点子社区/ });
+    const cta = screen.getByRole('link', { name: /进入框架工作台/ });
     expect(cta.getAttribute('href')).toBe('https://app.dianzi.example');
     expect(cta.classList.contains('ux-btn-squish')).toBe(true);
 

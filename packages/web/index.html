@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DIANZI Framework · 点子框架</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      .static-shell {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 40px 20px 64px;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+        color: #1c1917;
+      }
+      .static-shell h1 { font-size: 32px; margin: 12px 0 8px; }
+      .static-shell p { color: #57534e; line-height: 1.7; }
+      .static-shell ul { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 0; }
+      .static-shell li { border-bottom: 1px solid #e7e5e4; padding: 14px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <main class="static-shell" aria-label="DIANZI Framework">
+        <header>
+          <p>DIANZI Framework · 点子框架</p>
+          <h1>配置驱动的知识、讨论与点子推进框架</h1>
+          <p>按需检索空间与条目，优先展示已确认知识，无匹配时由带安全护栏的 AI 辅助兜底。</p>
+        </header>
+        <section aria-label="核心模块">
+          <ul>
+            <li><strong>空间目录</strong> — 按工作区与主题组织结构化条目与实时讨论</li>
+            <li><strong>知识条目</strong> — 支持 Markdown 沉淀、确认计数与变化反馈闭环</li>
+            <li><strong>点子孵化器</strong> — 记录初始想法，借助 AI 结构化梳理并与成员协作推进</li>
+          </ul>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
