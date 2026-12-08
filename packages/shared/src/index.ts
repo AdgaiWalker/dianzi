@@ -21,3 +21,4 @@ export * from './sensitive';
 export * from './frontlife-seed';
 export * from './frontlife-constants';
 export * from './api-error';
+export * from './ux-guard';
