@@ -448,11 +448,11 @@ V1 可先按时间排序，后续加入质量排序。
 
 标题：
 
-> AI 校园跑腿助手
+> AI 协同任务分派助手
 
 简介：
 
-> 一个帮助大学生更安全透明完成校园配送的点子。
+> 一个帮助社区成员更安全透明完成协同委托任务的点子。
 
 数据：
 
@@ -809,7 +809,7 @@ POST /api/ideas
 
 ```json
 {
-  "raw_input": "我想做一个 AI 校园跑腿助手",
+  "raw_input": "我想做一个 AI 协同任务分派助手",
   "source_type": "life_observation",
   "visibility": "public",
   "allow_collaboration": true
@@ -826,9 +826,9 @@ POST /api/ideas/{idea_id}/structure
 
 ```json
 {
-  "title": "AI 校园跑腿助手",
-  "one_sentence": "一个帮助大学生更安全透明完成校园配送的点子。",
-  "tags": ["校园", "AI应用", "生活服务"]
+  "title": "AI 协同任务分派助手",
+  "one_sentence": "一个帮助社区成员更安全透明完成协同委托任务的点子。",
+  "tags": ["协同工具", "AI应用", "效率服务"]
 }
 ```
 

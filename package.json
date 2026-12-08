@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev:server": "pnpm --filter @dianzi/server dev",
-    "dev:web": "pnpm --filter @dianzi/web-campus dev",
+    "dev:web": "pnpm --filter @dianzi/web dev",
     "dev:admin": "pnpm --filter @dianzi/admin-console dev",
     "dev:landing": "pnpm --filter @dianzi/landing dev",
+    "check:neutrality": "node scripts/check-framework-neutrality.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
@@ -18,7 +19,7 @@
     "build": "pnpm -r --if-present build",
     "bench": "pnpm --filter @dianzi/server bench",
     "scan": "ast-grep scan --error",
-    "check": "pnpm typecheck && pnpm lint && pnpm scan && pnpm test && pnpm build"
+    "check": "pnpm check:neutrality && pnpm typecheck && pnpm lint && pnpm scan && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@ast-grep/cli": "^0.42.2"

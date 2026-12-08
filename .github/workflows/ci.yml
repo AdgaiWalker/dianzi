@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, Lint, Scan, Test & Build
+    name: Neutrality, Typecheck, Lint, Scan, Test & Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -37,7 +37,7 @@ jobs:
       CI: "true"
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/dianzi
       JWT_SECRET: ci-test-jwt-secret-not-for-production
-      SITE: cn
+      WORKSPACE: default
 
     steps:
       - name: Checkout
@@ -54,6 +54,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Framework neutrality gate
+        run: pnpm check:neutrality
 
       - name: Typecheck workspace
         run: pnpm typecheck
