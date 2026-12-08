@@ -1,6 +1,13 @@
 ﻿import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, Download, FilePlus2, XCircle } from "lucide-react";
-import { getErrorMessage, type LegalDocumentRecord, type LegalDocumentType } from "@dianzi/shared";
+import {
+  ALL_WORKSPACES_ID,
+  DEFAULT_WORKSPACE_ID,
+  getErrorMessage,
+  type LegalDocumentRecord,
+  type LegalDocumentType,
+  type WorkspaceId,
+} from "@dianzi/shared";
 import { ConfirmDialog, type ConfirmDialogRequest } from "../components/ConfirmDialog";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
@@ -33,7 +40,7 @@ type PendingComplianceAction =
   | {
       kind: "legal_create";
       payload: {
-        site: "cn" | "com";
+        site: WorkspaceId;
         type: LegalDocumentType;
         version: string;
         title: string;
@@ -49,7 +56,7 @@ type PendingComplianceAction =
       dialog: ConfirmDialogRequest;
     };
 
-export function CompliancePage({ site, token }: PageProps) {
+export function CompliancePage({ site, token, frameworkConfig }: PageProps) {
   const [statusFilter, setStatusFilter] = useState<"all" | DeletionRequest["status"]>("all");
   const [exportUserId, setExportUserId] = useState("");
   const [exportUserIdError, setExportUserIdError] = useState<string | null>(null);
@@ -102,7 +109,7 @@ export function CompliancePage({ site, token }: PageProps) {
         impactScope: isApprove
           ? "批准后将标记该账号注销完成并触发不可逆数据处理流程，同时写入审计日志。"
           : "驳回后该注销申请将关闭并通知记录审计状态。",
-        targetSummary: `申请 #${item.id} · 用户 ${item.userId} · 站点 ${item.site}`,
+        targetSummary: `申请 #${item.id} · 用户 ${item.userId} · 工作区 ${item.site}`,
         confirmLabel: isApprove ? "确认批准" : "确认驳回",
         tone: isApprove ? "danger" : "primary",
         actionName: isApprove ? "compliance_deletion_approve" : "compliance_deletion_reject",
@@ -125,7 +132,7 @@ export function CompliancePage({ site, token }: PageProps) {
       dialog: {
         title: "确认导出用户隐私数据",
         impactScope: "将拉取目标用户的个人合规数据包并写入管理员导出审计记录。",
-        targetSummary: `目标用户 ID ${trimmed} · 站点 ${site}`,
+        targetSummary: `目标用户 ID ${trimmed} · 工作区 ${site}`,
         confirmLabel: "确认导出",
         tone: "danger",
         actionName: "compliance_data_export",
@@ -272,6 +279,7 @@ export function CompliancePage({ site, token }: PageProps) {
 
         <LegalDocumentsPanel
           site={site}
+          defaultWorkspaceId={frameworkConfig?.workspaces[0]?.id ?? DEFAULT_WORKSPACE_ID}
           documents={documents}
           onRequestCreate={(payload, onSuccess) => {
             setPendingAction({
@@ -280,8 +288,8 @@ export function CompliancePage({ site, token }: PageProps) {
               onSuccess,
               dialog: {
                 title: "确认发布法律文档版本",
-                impactScope: "发布后该版本将立即作为对应站点的生效合规条款对外展示。",
-                targetSummary: `${payload.title}（${payload.type} · v${payload.version} · 站点 ${payload.site}）`,
+                impactScope: "发布后该版本将立即作为对应工作区的生效合规条款对外展示。",
+                targetSummary: `${payload.title}（${payload.type} · v${payload.version} · 工作区 ${payload.site}）`,
                 confirmLabel: "确认发布",
                 tone: "primary",
                 actionName: "compliance_legal_publish",
@@ -297,7 +305,7 @@ export function CompliancePage({ site, token }: PageProps) {
               dialog: {
                 title: isArchive ? "确认归档法律文档" : "确认重新发布法律文档",
                 impactScope: isArchive
-                  ? "归档后该版本将从站点生效协议中下线。"
+                  ? "归档后该版本将从工作区生效协议中下线。"
                   : "发布后该版本将恢复为对外生效法律文档。",
                 targetSummary: `${document.title}（${document.type} · ${document.version}）`,
                 confirmLabel: isArchive ? "确认归档" : "确认发布",
@@ -396,14 +404,16 @@ export function CompliancePage({ site, token }: PageProps) {
 
 function LegalDocumentsPanel({
   site,
+  defaultWorkspaceId,
   documents,
   onRequestCreate,
   onRequestStatus,
 }: {
   site: PageProps["site"];
+  defaultWorkspaceId: WorkspaceId;
   documents: LegalDocumentRecord[];
   onRequestCreate: (
-    payload: { site: "cn" | "com"; type: LegalDocumentType; version: string; title: string; content: string },
+    payload: { site: WorkspaceId; type: LegalDocumentType; version: string; title: string; content: string },
     onSuccess: () => void,
   ) => void;
   onRequestStatus: (document: LegalDocumentRecord, nextStatus: "published" | "archived") => void;
@@ -413,7 +423,7 @@ function LegalDocumentsPanel({
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
-  const targetSite = site === "com" ? "com" : "cn";
+  const targetSite: WorkspaceId = site === ALL_WORKSPACES_ID ? defaultWorkspaceId : site;
   const versionRef = useRef<HTMLInputElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const contentRef = useRef<HTMLTextAreaElement | null>(null);

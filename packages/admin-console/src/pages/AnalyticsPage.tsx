@@ -14,7 +14,7 @@ import {
 } from "../services/api";
 import type { PageProps } from "../types";
 
-export function AnalyticsPage({ site, token }: PageProps) {
+export function AnalyticsPage({ site, token, frameworkConfig }: PageProps) {
   const [activeTab, setActiveTab] = useState<"metrics" | "events" | "insights" | "ai-cost" | "quality">("metrics");
   const [eventPage, setEventPage] = useState(1);
   const eventPageSize = 20;
@@ -138,7 +138,9 @@ export function AnalyticsPage({ site, token }: PageProps) {
 
         {activeTab === "insights" && <InsightsTab site={site} token={token} />}
         {activeTab === "ai-cost" && <AiCostTab site={site} token={token} />}
-        {activeTab === "quality" && <QualityReportTab site={site} token={token} />}
+        {activeTab === "quality" && (
+          <QualityReportTab site={site} token={token} frameworkConfig={frameworkConfig} />
+        )}
       </DataState>
     </PageShell>
   );
@@ -166,24 +168,30 @@ function InsightsTab({ site, token }: PageProps) {
         onCancel={resource.cancel}
       >
         <div className="table-list">
-          {gaps.map((gap, index) => (
-            <div className="table-row" key={gap.query}>
-              <div>
-                <div className="font-medium text-ink">
-                  <span className="ux-tabular mr-2 text-xs font-semibold text-neutral-500" data-tabular="true">
-                    {String(index + 1).padStart(2, "0")}
+          {gaps.map((gap, index) => {
+            const missed = gap.missedCount ?? gap.count ?? 0;
+            const lastAt = gap.lastMissedAt ?? gap.lastSearchedAt;
+            return (
+              <div className="table-row" key={gap.query}>
+                <div>
+                  <div className="font-medium text-ink">
+                    <span className="ux-tabular mr-2 text-xs font-semibold text-neutral-500" data-tabular="true">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    {gap.query}
+                  </div>
+                  <div className="mt-0.5 text-sm text-neutral-500 ux-tabular" data-tabular="true">
+                    未命中 {missed} 次
+                  </div>
+                </div>
+                {lastAt && (
+                  <span className="log-time ux-tabular text-xs text-neutral-500" data-tabular="true">
+                    {new Date(lastAt).toLocaleString("zh-CN")}
                   </span>
-                  {gap.query}
-                </div>
-                <div className="mt-0.5 text-sm text-neutral-500 ux-tabular" data-tabular="true">
-                  未命中 {gap.missedCount} 次
-                </div>
+                )}
               </div>
-              <span className="log-time ux-tabular text-xs text-neutral-500" data-tabular="true">
-                {new Date(gap.lastMissedAt).toLocaleString("zh-CN")}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </DataState>
     </div>
@@ -196,15 +204,14 @@ function AiCostTab({ site, token }: PageProps) {
   const rawLogs = resource.data?.items;
   const stats = useMemo(() => {
     const logs: AiCallLog[] = rawLogs ?? [];
-    const bySite = { cn: 0, com: 0 };
+    const byWorkspace: Record<string, number> = {};
     const byMode = { ai: 0, demo: 0 };
     const byFallback: Record<string, number> = {};
     let totalLatency = 0;
 
     logs.forEach((log) => {
-      if (log.site === "cn" || log.site === "com") {
-        bySite[log.site] += 1;
-      }
+      const workspaceKey = log.site || "default";
+      byWorkspace[workspaceKey] = (byWorkspace[workspaceKey] || 0) + 1;
       byMode[log.mode] += 1;
       if (log.fallbackReason) {
         byFallback[log.fallbackReason] = (byFallback[log.fallbackReason] || 0) + 1;
@@ -212,10 +219,11 @@ function AiCostTab({ site, token }: PageProps) {
       totalLatency += log.latency;
     });
 
-    return { bySite, byMode, byFallback, avgLatency: logs.length ? totalLatency / logs.length : 0 };
+    return { byWorkspace, byMode, byFallback, avgLatency: logs.length ? totalLatency / logs.length : 0 };
   }, [rawLogs]);
 
   const logs: AiCallLog[] = rawLogs ?? [];
+  const workspaceEntries = Object.entries(stats.byWorkspace);
 
   return (
     <div className="space-y-8">
@@ -227,9 +235,9 @@ function AiCostTab({ site, token }: PageProps) {
           </div>
         </div>
         <div className="metric-cell">
-          <div className="text-xs text-neutral-500">校园站 / 全球站</div>
+          <div className="text-xs text-neutral-500">活跃工作区数</div>
           <div className="metric-val ux-tabular mt-2 text-2xl font-semibold" data-tabular="true">
-            {stats.bySite.cn} / {stats.bySite.com}
+            {workspaceEntries.length}
           </div>
         </div>
         <div className="metric-cell">
@@ -245,6 +253,22 @@ function AiCostTab({ site, token }: PageProps) {
           </div>
         </div>
       </div>
+
+      {workspaceEntries.length > 0 && (
+        <div className="detail-panel">
+          <h2 className="mb-3 font-semibold text-ink">按工作区调用分布</h2>
+          <div className="table-list">
+            {workspaceEntries.map(([workspace, count]) => (
+              <div className="table-row" key={workspace}>
+                <div className="font-medium text-ink">{workspace}</div>
+                <span className="metric-val ux-tabular text-sm font-semibold" data-tabular="true">
+                  {count} 次
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="detail-panel">
         <h2 className="mb-3 font-semibold text-ink">Fallback 原因分布</h2>
@@ -267,10 +291,13 @@ function AiCostTab({ site, token }: PageProps) {
   );
 }
 
-function QualityReportTab({ site, token }: PageProps) {
+function QualityReportTab({ site, token, frameworkConfig }: PageProps) {
   const load = useCallback((signal?: AbortSignal) => getContentQualityReport(site, token, signal), [site, token]);
   const resource = useApiResource(load);
   const report = resource.data;
+  const entryLabel = frameworkConfig?.labels.entryLabel ?? "条目";
+  const spaceLabel = frameworkConfig?.labels.spaceLabel ?? "空间";
+  const directoryLabel = frameworkConfig?.labels.directoryLabel ?? "目录";
 
   return (
     <DataState
@@ -285,14 +312,14 @@ function QualityReportTab({ site, token }: PageProps) {
         <div className="grid gap-8 xl:grid-cols-2">
           <section className="detail-panel">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-ink">校园站质量报告</h2>
-              <span className="text-xs font-medium text-neutral-500">cn</span>
+              <h2 className="font-semibold text-ink">{entryLabel}质量报告</h2>
+              <span className="text-xs font-medium text-neutral-500">entries</span>
             </div>
 
             <div className="mb-5">
-              <h3 className="mb-2 text-xs font-semibold text-neutral-600">文章状态分布</h3>
+              <h3 className="mb-2 text-xs font-semibold text-neutral-600">{entryLabel}状态分布</h3>
               <div className="table-list">
-                {Object.entries(report.campus.articleStatusDistribution).map(([status, count]) => (
+                {Object.entries(report.entries.byStatus).map(([status, count]) => (
                   <div key={status} className="table-row min-h-11 py-2">
                     <span className="text-sm text-neutral-600">{status}</span>
                     <span className="metric-val ux-tabular font-semibold" data-tabular="true">
@@ -304,11 +331,11 @@ function QualityReportTab({ site, token }: PageProps) {
             </div>
 
             <div className="mb-5">
-              <h3 className="mb-2 text-xs font-semibold text-neutral-600">知识库分布</h3>
+              <h3 className="mb-2 text-xs font-semibold text-neutral-600">{spaceLabel}分布</h3>
               <div className="table-list">
-                {Object.entries(report.campus.knowledgeBaseDistribution).map(([kb, count]) => (
-                  <div key={kb} className="table-row min-h-11 py-2">
-                    <span className="text-sm text-neutral-600">{kb}</span>
+                {Object.entries(report.entries.bySpace).map(([space, count]) => (
+                  <div key={space} className="table-row min-h-11 py-2">
+                    <span className="text-sm text-neutral-600">{space}</span>
                     <span className="metric-val ux-tabular font-semibold" data-tabular="true">
                       {count}
                     </span>
@@ -320,21 +347,21 @@ function QualityReportTab({ site, token }: PageProps) {
             <div className="metric-cell">
               <div className="text-xs text-neutral-500">平均帮助数</div>
               <div className="metric-val ux-tabular mt-1 text-2xl font-semibold" data-tabular="true">
-                {report.campus.averageHelpfulCount.toFixed(1)}
+                {report.entries.avgHelpfulCount.toFixed(1)}
               </div>
             </div>
           </section>
 
           <section className="detail-panel">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-ink">全球站质量报告</h2>
-              <span className="text-xs font-medium text-neutral-500">com</span>
+              <h2 className="font-semibold text-ink">{directoryLabel}质量报告</h2>
+              <span className="text-xs font-medium text-neutral-500">directory</span>
             </div>
 
             <div className="mb-5">
               <h3 className="mb-2 text-xs font-semibold text-neutral-600">内容类型分布</h3>
               <div className="table-list">
-                {Object.entries(report.compass.contentTypeDistribution).map(([type, count]) => (
+                {Object.entries(report.directory.byType).map(([type, count]) => (
                   <div key={type} className="table-row min-h-11 py-2">
                     <span className="text-sm text-neutral-600">{type}</span>
                     <span className="metric-val ux-tabular font-semibold" data-tabular="true">
@@ -348,7 +375,7 @@ function QualityReportTab({ site, token }: PageProps) {
             <div className="mb-5">
               <h3 className="mb-2 text-xs font-semibold text-neutral-600">状态分布</h3>
               <div className="table-list">
-                {Object.entries(report.compass.statusDistribution).map(([status, count]) => (
+                {Object.entries(report.directory.byStatus).map(([status, count]) => (
                   <div key={status} className="table-row min-h-11 py-2">
                     <span className="text-sm text-neutral-600">{status}</span>
                     <span className="metric-val ux-tabular font-semibold" data-tabular="true">
@@ -362,7 +389,7 @@ function QualityReportTab({ site, token }: PageProps) {
             <div className="metric-cell">
               <div className="text-xs text-neutral-500">平均版本数</div>
               <div className="metric-val ux-tabular mt-1 text-2xl font-semibold" data-tabular="true">
-                {report.compass.averageVersionCount.toFixed(1)}
+                {report.directory.avgVersionCount.toFixed(1)}
               </div>
             </div>
           </section>

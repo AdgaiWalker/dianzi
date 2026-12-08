@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UX_BACKGROUND_SYNC_EVENT, UX_PROMPT_NEGATIVE_GUARDRAIL, type IdentityUser } from "@dianzi/shared";
+import {
+  DEFAULT_FRAMEWORK_CONFIG,
+  UX_BACKGROUND_SYNC_EVENT,
+  UX_PROMPT_NEGATIVE_GUARDRAIL,
+  normalizeFrameworkConfig,
+  type FrameworkConfig,
+  type IdentityUser,
+} from "@dianzi/shared";
 import App, { LoginPage } from "./App";
 import { ConfirmDialog, type ConfirmDialogRequest } from "./components/ConfirmDialog";
 import { adminEpisodeLogger } from "./lib/ux";
@@ -13,7 +20,7 @@ import { ConfigPage } from "./pages/ConfigPage";
 import { FlagsPage } from "./pages/FlagsPage";
 import { UsersPage } from "./pages/UsersPage";
 
-type FetchInitLike = { method?: string; signal?: AbortSignal | null };
+type FetchInitLike = { method?: string; body?: string; signal?: AbortSignal | null };
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const EMOJI_RE = /[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u26FF]/;
@@ -40,13 +47,13 @@ const adminUser: IdentityUser = {
   username: "admin",
   email: "admin@dianzi.test",
   name: "管理员",
-  site: "cn",
+  site: "default",
   role: "admin",
   globalLevel: "admin",
   emailVerified: true,
 };
 
-describe("admin-console Minimal UX Motion Guard invariants", () => {
+describe("admin-console Minimal UX Motion Guard & pure framework invariants", () => {
   beforeEach(() => {
     localStorage.clear();
     adminEpisodeLogger.clear();
@@ -77,6 +84,10 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     expect(checkupDrawer?.open).toBe(false);
     expect(aiPrompt?.textContent).toContain(UX_PROMPT_NEGATIVE_GUARDRAIL);
 
+    // Default single workspace renders quiet indicator instead of redundant 1-option select
+    expect(document.querySelector("#admin-login-workspace-indicator")).not.toBeNull();
+    expect(document.querySelector("#admin-login-workspace")).toBeNull();
+
     // No error alerts visible at rest
     expect(document.querySelector('[role="alert"]')).toBeNull();
 
@@ -106,7 +117,10 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
         isComposing: true,
       });
       username!.dispatchEvent(nonEnterEvent);
-      expect(nonEnterEvent.defaultPrevented, `Non-Enter key "${nonEnterKey}" should not be prevented during composition`).toBe(false);
+      expect(
+        nonEnterEvent.defaultPrevented,
+        `Non-Enter key "${nonEnterKey}" should not be prevented during composition`,
+      ).toBe(false);
     }
 
     const composingEnter = new KeyboardEvent("keydown", {
@@ -187,15 +201,23 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     expect(screen.queryByRole("button", { name: "取消登录" })).toBeNull();
   });
 
-  it("collapses secondary admin navigation at rest and expands on demand (TB-02)", async () => {
+  it("collapses secondary admin navigation at rest and renders single-workspace indicator when 1 workspace is configured", async () => {
     localStorage.setItem("admin_session", JSON.stringify({ token: "jwt-ok", user: adminUser }));
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/api/framework/config")) {
+        return Promise.resolve({
           ok: true,
-          data: { reviewPendingCount: 3, auditLogCount: 12, userCount: 8, contentCount: 25 },
-        }),
+          json: () => Promise.resolve({ ok: true, data: DEFAULT_FRAMEWORK_CONFIG }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ok: true,
+            data: { reviewPendingCount: 3, auditLogCount: 12, userCount: 8, contentCount: 25 },
+          }),
+      });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -205,7 +227,10 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("点子统一后台")).toBeTruthy();
+    expect(screen.getByText("点子框架控制台")).toBeTruthy();
+    expect(document.querySelector("#admin-workspace-indicator")?.textContent).toContain("默认空间");
+    expect(document.querySelector("#admin-workspace-switcher")).toBeNull();
+
     const secondaryNav = document.querySelector("#admin-secondary-nav") as HTMLElement | null;
     expect(secondaryNav).not.toBeNull();
     expect(secondaryNav?.hidden).toBe(true);
@@ -213,6 +238,78 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     const moreButtons = screen.getAllByRole("button", { name: "更多" });
     fireEvent.click(moreButtons[0]);
     expect(secondaryNav?.hidden).toBe(false);
+  });
+
+  it("renders dynamic brand title and multi-workspace switcher from FrameworkConfig", async () => {
+    localStorage.setItem("admin_session", JSON.stringify({ token: "jwt-ok", user: adminUser }));
+    const multiWorkspaceConfig: FrameworkConfig = normalizeFrameworkConfig({
+      brand: {
+        name: "Nebula Studio",
+        shortName: "Nebula",
+        tagline: "可扩展研发协作框架",
+      },
+      workspaces: [
+        { id: "default", label: "主工作区" },
+        { id: "lab", label: "实验空间" },
+      ],
+    });
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/api/framework/config")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ ok: true, data: multiWorkspaceConfig }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ok: true,
+            data: { reviewPendingCount: 1, auditLogCount: 2, userCount: 3, contentCount: 4 },
+          }),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Nebula Studio 控制台")).toBeTruthy();
+      expect(document.querySelector("#admin-workspace-switcher")).not.toBeNull();
+    });
+
+    const labButton = screen.getByRole("button", { name: "实验空间" });
+    const allButton = screen.getByRole("button", { name: "全部" });
+    expect(labButton.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(labButton);
+    expect(labButton.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(allButton);
+    expect(allButton.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows workspace selector on LoginPage when multiple workspaces are configured", () => {
+    const multiConfig = normalizeFrameworkConfig({
+      brand: { name: "Orbit Framework" },
+      workspaces: [
+        { id: "default", label: "主工作区" },
+        { id: "staging", label: "预发空间" },
+      ],
+    });
+    render(<LoginPage onLogin={vi.fn()} frameworkConfig={multiConfig} />);
+    expect(screen.getByText("Orbit Framework 控制台")).toBeTruthy();
+    const select = document.querySelector("#admin-login-workspace") as HTMLSelectElement | null;
+    expect(select).not.toBeNull();
+    expect(select?.options.length).toBe(2);
+    expect(select?.value).toBe("default");
+    fireEvent.change(select!, { target: { value: "staging" } });
+    expect(select?.value).toBe("staging");
   });
 
   it("handles L3 ConfirmDialog cancel (ESC / button) losslessly in <= 200ms and confirms explicitly", () => {
@@ -257,12 +354,131 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it("edits live FrameworkConfig in ConfigPage with novalidate, IME guard, data-user-dirty anti-clobber, and L3 confirm PUT", async () => {
+    let serverConfig: FrameworkConfig = normalizeFrameworkConfig({
+      brand: {
+        name: "Alpha Framework",
+        tagline: "初始标语",
+      },
+    });
+    const onFrameworkConfigChange = vi.fn();
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: FetchInitLike) => {
+      if (url.includes("/api/admin/framework-config") && init?.method === "PUT") {
+        serverConfig = normalizeFrameworkConfig(JSON.parse(init.body ?? "{}"));
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ ok: true, data: serverConfig }),
+        });
+      }
+      if (url.includes("/api/framework/config")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ ok: true, data: serverConfig }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ ok: true, data: { items: [] } }),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ConfigPage
+        site="default"
+        token="jwt-ok"
+        onFrameworkConfigChange={onFrameworkConfigChange}
+      />,
+    );
+
+    const brandInput = (await waitFor(() => {
+      const el = document.querySelector("#admin-fw-brand-name") as HTMLInputElement | null;
+      expect(el?.value).toBe("Alpha Framework");
+      return el;
+    })) as HTMLInputElement;
+
+    const form = document.querySelector("#admin-framework-config-form") as HTMLFormElement | null;
+    expect(form?.noValidate).toBe(true);
+
+    // WebKit 500ms IME Enter guard on FrameworkConfig input
+    fireEvent.compositionStart(brandInput);
+    const composingEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    brandInput.dispatchEvent(composingEnter);
+    expect(composingEnter.defaultPrevented).toBe(true);
+    fireEvent.compositionEnd(brandInput);
+
+    // novalidate validation: empty brand name focuses input and blocks PUT
+    fireEvent.change(brandInput, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "保存框架配置" }));
+    expect(document.activeElement).toBe(brandInput);
+    expect(brandInput.getAttribute("aria-invalid")).toBe("true");
+    expect(brandInput.getAttribute("aria-describedby")).toBe("admin-fw-brand-name-error");
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PUT")).toHaveLength(0);
+
+    // Dirty input anti-clobber under ux:background-sync
+    brandInput.value = "Beta Workspace";
+    brandInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(brandInput.getAttribute("data-user-dirty")).toBe("true");
+
+    serverConfig = normalizeFrameworkConfig({ brand: { name: "Server Overwrite Attempt" } });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(UX_BACKGROUND_SYNC_EVENT));
+      await Promise.resolve();
+    });
+    expect(brandInput.value).toBe("Beta Workspace");
+
+    // Toggle a feature switch and add a post tag
+    const ideasSwitch = document.querySelector("#admin-fw-feature-ideasEnabled") as HTMLButtonElement;
+    expect(ideasSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(ideasSwitch);
+    expect(ideasSwitch.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(document.querySelector("#admin-fw-add-tag")!);
+    expect(document.querySelector("#admin-fw-tag-id-4")).not.toBeNull();
+
+    // Submit -> opens L3 ConfirmDialog, does NOT immediately PUT
+    fireEvent.click(screen.getByRole("button", { name: "保存框架配置" }));
+    expect(screen.getByText("确认更新框架运行时配置")).toBeTruthy();
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PUT")).toHaveLength(0);
+
+    // Cancel -> still 0 PUTs and human edit preserved
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PUT")).toHaveLength(0);
+    expect(brandInput.value).toBe("Beta Workspace");
+
+    // Save again and confirm -> sends PUT /api/admin/framework-config
+    fireEvent.click(screen.getByRole("button", { name: "保存框架配置" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认应用" }));
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PUT")).toHaveLength(1);
+    });
+    const putCall = fetchMock.mock.calls.find((c) => (c[1] as FetchInitLike | undefined)?.method === "PUT");
+    const sentBody = JSON.parse((putCall?.[1] as FetchInitLike).body ?? "{}") as FrameworkConfig;
+    expect(sentBody.brand.name).toBe("Beta Workspace");
+    expect(sentBody.features.ideasEnabled).toBe(false);
+    expect(sentBody.postTags.length).toBe(5);
+    expect(onFrameworkConfigChange).toHaveBeenCalledTimes(1);
+  });
+
   it("protects #admin-config-value dirty edits from ux:background-sync and requires L3 confirm before PATCH", async () => {
     const fetchMock = vi.fn().mockImplementation((url: string, init?: FetchInitLike) => {
       if (init?.method === "PATCH") {
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve({ ok: true, data: { id: "cfg-1" } }),
+        });
+      }
+      if (url.includes("/api/framework/config")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ ok: true, data: DEFAULT_FRAMEWORK_CONFIG }),
         });
       }
       return Promise.resolve({
@@ -274,8 +490,8 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
               items: [
                 {
                   id: "cfg-1",
-                  site: "cn",
-                  key: "site.banner",
+                  site: "default",
+                  key: "workspace.banner",
                   value: { title: "server-v1" },
                   updatedAt: "2026-12-08T00:00:00.000Z",
                 },
@@ -286,7 +502,7 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<ConfigPage site="cn" token="jwt-ok" />);
+    render(<ConfigPage site="default" token="jwt-ok" />);
 
     const textarea = (await waitFor(() => {
       const el = document.querySelector("#admin-config-value") as HTMLTextAreaElement | null;
@@ -309,7 +525,7 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     // Click Save -> opens L3 ConfirmDialog, does NOT immediately PATCH
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PATCH")).toHaveLength(0);
-    expect(screen.getByText("确认覆写站点配置")).toBeTruthy();
+    expect(screen.getByText("确认覆写工作区配置")).toBeTruthy();
 
     // Cancel -> still 0 PATCH calls
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
@@ -341,7 +557,7 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
                     username: "alice",
                     email: "alice@dianzi.test",
                     name: "Alice",
-                    site: "cn",
+                    site: "default",
                     role: "user",
                     disabled: false,
                   },
@@ -359,7 +575,7 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
               items: [
                 {
                   id: "flag-1",
-                  site: "cn",
+                  site: "default",
                   key: "ai.search",
                   enabled: true,
                   description: "AI 检索",
@@ -372,7 +588,7 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { unmount } = render(<UsersPage site="cn" token="jwt-ok" currentUser={adminUser} />);
+    const { unmount } = render(<UsersPage site="default" token="jwt-ok" currentUser={adminUser} />);
     const disableBtn = await screen.findByRole("button", { name: "禁用" });
     fireEvent.click(disableBtn);
     expect(screen.getByText("确认禁用用户账号")).toBeTruthy();
@@ -381,7 +597,7 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PATCH")).toHaveLength(0);
     unmount();
 
-    render(<FlagsPage site="cn" token="jwt-ok" />);
+    render(<FlagsPage site="default" token="jwt-ok" />);
     const flagBtns = await screen.findAllByRole("button", { name: "关闭 ai.search" });
     fireEvent.click(flagBtns[0]);
     expect(screen.getByText("确认关闭功能开关")).toBeTruthy();
@@ -390,19 +606,14 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     expect(fetchMock.mock.calls.filter((c) => (c[1] as FetchInitLike | undefined)?.method === "PATCH")).toHaveLength(0);
   });
 
-  it("contains zero emojis and zero legacy PanGen brand references across admin-console sources", () => {
+  it("contains zero emojis across all admin-console source files", () => {
     const packageRoot = resolve(currentDir, "..");
     const files = collectSourceFiles(packageRoot);
     expect(files.length).toBeGreaterThan(10);
 
     for (const file of files) {
       const content = readFileSync(file, "utf8");
-      if (file.endsWith("ux-guard-admin.test.tsx") || file.endsWith("static-shell.test.ts")) {
-        expect(EMOJI_RE.test(content)).toBe(false);
-        continue;
-      }
       expect(EMOJI_RE.test(content), `Emoji found in ${file}`).toBe(false);
-      expect(content.includes("盘根统一后台"), `Legacy brand found in ${file}`).toBe(false);
     }
   });
 });

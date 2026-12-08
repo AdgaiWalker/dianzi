@@ -1,22 +1,22 @@
 ﻿import { useCallback, useRef, useState } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Play, XCircle } from "lucide-react";
-import { getErrorMessage, type AdminCampusArticleDetail } from "@dianzi/shared";
+import { getErrorMessage, type AdminEntryDetail } from "@dianzi/shared";
 import { ConfirmDialog, type ConfirmDialogRequest } from "../components/ConfirmDialog";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { useApiResource } from "../components/useApiResource";
 import type { PageProps } from "../types";
 import {
-  getCampusArticleDetail,
-  getCompassContentDetail,
-  submitCompassContent,
-  updateCompassContentStatus,
+  getAdminEntryDetail,
+  getDirectoryContentDetail,
+  submitDirectoryContent,
+  updateDirectoryContentStatus,
 } from "../services/api";
 
 import { ContentEditor } from "./ContentEditor";
 
-type ContentSource = "campus" | "compass";
+type ContentSource = "entry" | "directory";
 
 interface PendingStatusAction {
   nextStatus: string;
@@ -29,7 +29,7 @@ function formatPayloadValue(value: unknown) {
   return JSON.stringify(value);
 }
 
-export function ContentDetailPage({ site, token }: PageProps) {
+export function ContentDetailPage({ site, token, frameworkConfig }: PageProps) {
   const { id = "" } = useParams();
   const [searchParams] = useSearchParams();
   const source = searchParams.get("source") as ContentSource | null;
@@ -38,36 +38,40 @@ export function ContentDetailPage({ site, token }: PageProps) {
   const [submitting, setSubmitting] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  const compassLoad = useCallback(
+  const entryLabel = frameworkConfig?.labels.entryLabel ?? "条目";
+  const directoryLabel = frameworkConfig?.labels.directoryLabel ?? "目录";
+  const spaceLabel = frameworkConfig?.labels.spaceLabel ?? "空间";
+
+  const directoryLoad = useCallback(
     async (signal?: AbortSignal) => {
-      if (source === "compass") {
-        return getCompassContentDetail(site, token, id, signal);
+      if (source === "directory") {
+        return getDirectoryContentDetail(site, token, id, signal);
       }
       return null;
     },
     [site, token, id, source],
   );
-  const compassResource = useApiResource(compassLoad);
+  const directoryResource = useApiResource(directoryLoad);
 
-  const campusLoad = useCallback(
+  const entryLoad = useCallback(
     async (signal?: AbortSignal) => {
-      if (source === "campus") {
-        return getCampusArticleDetail(site, token, id, signal);
+      if (source === "entry") {
+        return getAdminEntryDetail(site, token, id, signal);
       }
       return null;
     },
     [site, token, id, source],
   );
-  const campusResource = useApiResource(campusLoad);
+  const entryResource = useApiResource(entryLoad);
 
-  const isCompass = source === "compass";
-  const isCampus = source === "campus";
-  const compassDetail = compassResource.data;
-  const campusDetail: AdminCampusArticleDetail | null | undefined = campusResource.data;
-  const compassRecord = compassDetail?.record;
+  const isDirectory = source === "directory";
+  const isEntry = source === "entry";
+  const directoryDetail = directoryResource.data;
+  const entryDetail: AdminEntryDetail | null | undefined = entryResource.data;
+  const directoryRecord = directoryDetail?.record;
 
   const requestStatusChange = (newStatus: string) => {
-    const title = compassRecord?.title ?? `内容 #${id}`;
+    const title = directoryRecord?.title ?? `内容 #${id}`;
     const isDestructive = newStatus === "rejected" || newStatus === "archived";
     const labels: Record<string, { title: string; scope: string; confirm: string }> = {
       published: {
@@ -113,11 +117,11 @@ export function ContentDetailPage({ site, token }: PageProps) {
     setSubmitting(true);
     setMessage(null);
     try {
-      await updateCompassContentStatus(site, token, id, pendingAction.nextStatus, controller.signal);
+      await updateDirectoryContentStatus(site, token, id, pendingAction.nextStatus, controller.signal);
       if (controller.signal.aborted) return;
       setMessage("内容状态已更新");
       setPendingAction(null);
-      compassResource.refresh();
+      directoryResource.refresh();
     } catch (err) {
       if (controller.signal.aborted) return;
       setMessage(getErrorMessage(err, "状态更新失败"));
@@ -132,15 +136,15 @@ export function ContentDetailPage({ site, token }: PageProps) {
   const submitForReview = async () => {
     setMessage(null);
     try {
-      await submitCompassContent(site, token, id);
+      await submitDirectoryContent(site, token, id);
       setMessage("内容已提交审核");
-      compassResource.refresh();
+      directoryResource.refresh();
     } catch (err) {
       setMessage(getErrorMessage(err, "提交审核失败"));
     }
   };
 
-  const metaEntries = compassRecord?.metadata ? Object.entries(compassRecord.metadata) : [];
+  const metaEntries = directoryRecord?.metadata ? Object.entries(directoryRecord.metadata) : [];
 
   return (
     <PageShell
@@ -152,88 +156,89 @@ export function ContentDetailPage({ site, token }: PageProps) {
         </NavLink>
       }
     >
-      {!isCompass && !isCampus && (
+      {!isDirectory && !isEntry && (
         <section className="detail-panel">
           <p className="text-sm text-neutral-500">内容详情暂不支持查看。</p>
         </section>
       )}
 
-      {isCompass && (
+      {isDirectory && (
         <DataState
-          loading={compassResource.loading}
-          error={compassResource.error}
-          empty={!compassDetail}
+          loading={directoryResource.loading}
+          error={directoryResource.error}
+          empty={!directoryDetail}
           emptyText="内容不存在"
-          onRetry={compassResource.refresh}
-          onCancel={compassResource.cancel}
+          onRetry={directoryResource.refresh}
+          onCancel={directoryResource.cancel}
         >
-          {compassDetail && compassRecord && (
+          {directoryDetail && directoryRecord && (
             <section className="detail-panel">
               <div className="flex flex-wrap items-center justify-between gap-4">
-                <h2 className="text-lg font-semibold text-ink">{compassRecord.title}</h2>
-                <span className="status-text">{compassRecord.status}</span>
+                <h2 className="text-lg font-semibold text-ink">{directoryRecord.title}</h2>
+                <span className="status-text">{directoryRecord.status}</span>
               </div>
               <dl className="detail-grid mt-4">
                 <div>
                   <dt>来源</dt>
-                  <dd>全球站</dd>
+                  <dd>{directoryLabel}内容</dd>
                 </div>
                 <div>
                   <dt>类型</dt>
-                  <dd>{compassRecord.contentType}</dd>
+                  <dd>{directoryRecord.contentType}</dd>
                 </div>
                 <div>
                   <dt>Slug</dt>
-                  <dd>{compassRecord.slug}</dd>
+                  <dd>{directoryRecord.slug}</dd>
                 </div>
                 <div>
-                  <dt>领域</dt>
-                  <dd>{compassRecord.domain || "无"}</dd>
+                  <dt>分类</dt>
+                  <dd>{directoryRecord.category || "无"}</dd>
                 </div>
                 <div>
                   <dt>作者</dt>
                   <dd className="ux-tabular" data-tabular="true">
-                    {compassRecord.ownerId || "未知"}
+                    {directoryRecord.ownerId || "未知"}
                   </dd>
                 </div>
                 <div>
                   <dt>创建时间</dt>
                   <dd className="log-time ux-tabular" data-tabular="true">
-                    {compassRecord.createdAt ? new Date(compassRecord.createdAt).toLocaleString("zh-CN") : "未知"}
+                    {directoryRecord.createdAt ? new Date(directoryRecord.createdAt).toLocaleString("zh-CN") : "未知"}
                   </dd>
                 </div>
                 <div>
                   <dt>更新时间</dt>
                   <dd className="log-time ux-tabular" data-tabular="true">
-                    {compassRecord.updatedAt ? new Date(compassRecord.updatedAt).toLocaleString("zh-CN") : "未知"}
+                    {directoryRecord.updatedAt ? new Date(directoryRecord.updatedAt).toLocaleString("zh-CN") : "未知"}
                   </dd>
                 </div>
               </dl>
 
-              {compassRecord.summary && (
+              {directoryRecord.summary && (
                 <div className="mt-5">
                   <h3 className="mb-1 text-sm font-semibold text-neutral-700">摘要</h3>
-                  <p className="text-sm text-neutral-600">{compassRecord.summary}</p>
+                  <p className="text-sm text-neutral-600">{directoryRecord.summary}</p>
                 </div>
               )}
 
-              {compassRecord.body && (
+              {directoryRecord.body && (
                 <div className="mt-5">
                   <h3 className="mb-1 text-sm font-semibold text-neutral-700">正文</h3>
                   <div className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-sm text-neutral-600">
-                    {compassRecord.body}
+                    {directoryRecord.body}
                   </div>
                 </div>
               )}
 
-              {compassRecord.status !== "published" && (
+              {directoryRecord.status !== "published" && (
                 <div className="mt-5">
                   <ContentEditor
                     mode="edit"
                     site={site}
                     token={token}
-                    record={compassRecord}
-                    onSaved={compassResource.refresh}
+                    frameworkConfig={frameworkConfig}
+                    record={directoryRecord}
+                    onSaved={directoryResource.refresh}
                   />
                 </div>
               )}
@@ -252,11 +257,11 @@ export function ContentDetailPage({ site, token }: PageProps) {
                 </div>
               )}
 
-              {compassDetail.versions.length > 0 && (
+              {directoryDetail.versions.length > 0 && (
                 <div className="section-divider mt-5">
                   <h3 className="mb-2 text-sm font-semibold text-neutral-700">版本历史</h3>
                   <div className="table-list">
-                    {compassDetail.versions.map((v) => (
+                    {directoryDetail.versions.map((v) => (
                       <div className="table-row" key={v.id}>
                         <div>
                           <div className="font-medium ux-tabular" data-tabular="true">
@@ -276,7 +281,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
               )}
 
               <div className="action-row mt-6">
-                {compassRecord.status === "draft" && (
+                {directoryRecord.status === "draft" && (
                   <button
                     className="ghost-button ux-btn-squish"
                     type="button"
@@ -286,7 +291,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
                     提交审核
                   </button>
                 )}
-                {(compassRecord.status === "pending" || compassRecord.status === "draft") && (
+                {(directoryRecord.status === "pending" || directoryRecord.status === "draft") && (
                   <button
                     id="admin-primary-action"
                     className="primary-button ux-btn-squish"
@@ -297,7 +302,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
                     发布
                   </button>
                 )}
-                {compassRecord.status === "pending" && (
+                {directoryRecord.status === "pending" && (
                   <button
                     className="danger-button ux-btn-squish"
                     type="button"
@@ -307,7 +312,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
                     驳回
                   </button>
                 )}
-                {compassRecord.status === "published" && (
+                {directoryRecord.status === "published" && (
                   <button
                     className="danger-button ux-btn-squish"
                     type="button"
@@ -316,7 +321,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
                     归档
                   </button>
                 )}
-                {compassRecord.status === "rejected" && (
+                {directoryRecord.status === "rejected" && (
                   <button
                     id="admin-primary-action"
                     className="primary-button ux-btn-squish"
@@ -338,52 +343,58 @@ export function ContentDetailPage({ site, token }: PageProps) {
         </DataState>
       )}
 
-      {isCampus && (
+      {isEntry && (
         <DataState
-          loading={campusResource.loading}
-          error={campusResource.error}
-          empty={!campusDetail}
+          loading={entryResource.loading}
+          error={entryResource.error}
+          empty={!entryDetail}
           emptyText="内容不存在"
-          onRetry={campusResource.refresh}
-          onCancel={campusResource.cancel}
+          onRetry={entryResource.refresh}
+          onCancel={entryResource.cancel}
         >
-          {campusDetail && (
+          {entryDetail && (
             <section className="detail-panel">
               <div className="flex flex-wrap items-center justify-between gap-4">
-                <h2 className="text-lg font-semibold text-ink">{campusDetail.title}</h2>
-                <span className="status-text">{campusDetail.status}</span>
+                <h2 className="text-lg font-semibold text-ink">{entryDetail.title}</h2>
+                <span className="status-text">{entryDetail.status}</span>
               </div>
               <dl className="detail-grid mt-4">
                 <div>
                   <dt>来源</dt>
-                  <dd>校园站</dd>
+                  <dd>知识{entryLabel}</dd>
+                </div>
+                <div>
+                  <dt>所属{spaceLabel}</dt>
+                  <dd>
+                    {entryDetail.spaceTitle} ({entryDetail.spaceSlug})
+                  </dd>
                 </div>
                 <div>
                   <dt>作者</dt>
                   <dd className="ux-tabular" data-tabular="true">
-                    {campusDetail.authorId}
+                    {entryDetail.authorId}
                   </dd>
                 </div>
                 <div>
-                  <dt>帮助数</dt>
+                  <dt>帮助数 / 变化反馈</dt>
                   <dd className="metric-val ux-tabular" data-tabular="true">
-                    {campusDetail.helpfulCount}
+                    {entryDetail.helpfulCount} / {entryDetail.changedCount}
                   </dd>
                 </div>
                 <div>
                   <dt>状态</dt>
-                  <dd>{campusDetail.status}</dd>
+                  <dd>{entryDetail.status}</dd>
                 </div>
                 <div>
                   <dt>创建时间</dt>
                   <dd className="log-time ux-tabular" data-tabular="true">
-                    {new Date(campusDetail.createdAt).toLocaleString("zh-CN")}
+                    {new Date(entryDetail.createdAt).toLocaleString("zh-CN")}
                   </dd>
                 </div>
                 <div>
                   <dt>更新时间</dt>
                   <dd className="log-time ux-tabular" data-tabular="true">
-                    {new Date(campusDetail.updatedAt).toLocaleString("zh-CN")}
+                    {new Date(entryDetail.updatedAt).toLocaleString("zh-CN")}
                   </dd>
                 </div>
               </dl>
@@ -391,7 +402,7 @@ export function ContentDetailPage({ site, token }: PageProps) {
               <div className="mt-5">
                 <h3 className="mb-1 text-sm font-semibold text-neutral-700">正文</h3>
                 <div className="max-h-96 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-sm text-neutral-600">
-                  {campusDetail.content}
+                  {entryDetail.content}
                 </div>
               </div>
             </section>

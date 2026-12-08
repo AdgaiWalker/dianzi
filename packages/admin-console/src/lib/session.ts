@@ -1,5 +1,5 @@
 import type { IdentityUser } from "@dianzi/shared";
-import { isGlobalLevel } from "@dianzi/shared";
+import { isGlobalLevel, isWorkspaceId } from "@dianzi/shared";
 import type { AdminSession } from "../types";
 
 export function parseAdminSession(raw: string | null): AdminSession | null {
@@ -30,7 +30,7 @@ export function isIdentityUser(value: unknown): value is IdentityUser {
     typeof user.username === "string" &&
     typeof user.email === "string" &&
     typeof user.name === "string" &&
-    (user.site === "cn" || user.site === "com") &&
+    isWorkspaceId(user.site) &&
     isAdminRole(user.role) &&
     isGlobalLevel(user.globalLevel) &&
     typeof user.emailVerified === "boolean"

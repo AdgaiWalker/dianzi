@@ -156,7 +156,7 @@ export function buildAdminDiagnosticPrompt(params: {
       successRate: `${Math.round(report.successRate * 100)}%`,
       lastError: params.lastError ?? "none",
     },
-    instruction: "根据以上脱敏状态摘要排查点子统一后台当前异常并给出最小修复建议。",
+    instruction: "根据以上脱敏状态摘要排查点子框架控制台当前异常并给出最小修复建议。",
   });
 }
 

@@ -1,4 +1,4 @@
-import type { IdentityUser, SiteContext } from "@dianzi/shared";
+import type { FrameworkConfig, IdentityUser, SiteContext } from "@dianzi/shared";
 
 export interface AdminSession {
   token: string;
@@ -8,4 +8,6 @@ export interface AdminSession {
 export interface PageProps {
   site: SiteContext;
   token: string;
+  frameworkConfig?: FrameworkConfig;
+  onFrameworkConfigChange?: (next: FrameworkConfig) => void;
 }

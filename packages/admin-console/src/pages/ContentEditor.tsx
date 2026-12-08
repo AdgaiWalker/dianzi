@@ -1,35 +1,56 @@
-﻿import { useRef, useState, type FormEvent } from "react";
+﻿import { useMemo, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2 } from "lucide-react";
 import {
+  DEFAULT_FRAMEWORK_CONFIG,
   getErrorMessage,
-  type CompassContentRecord,
-  type CompassContentType,
-  type Domain,
   type CreateContentRequest,
+  type DirectoryCategory,
+  type DirectoryContentRecord,
+  type DirectoryContentType,
 } from "@dianzi/shared";
 import { shouldPreventImeEnter, useDirtyInput, useImeGuard } from "../lib/ux";
-import { createCompassContent, updateCompassContent } from "../services/api";
+import { createDirectoryContent, updateDirectoryContent } from "../services/api";
 import type { PageProps } from "../types";
 
-const compassContentTypes: CompassContentType[] = ["tool", "topic", "article", "news"];
-const compassDomains: Domain[] = ["creative", "dev", "work"];
+const directoryContentTypes: Array<{ value: DirectoryContentType; label: string }> = [
+  { value: "resource", label: "资源 (resource)" },
+  { value: "collection", label: "合集 (collection)" },
+  { value: "guide", label: "指南 (guide)" },
+  { value: "update", label: "动态 (update)" },
+];
 
 export function ContentEditor({
   mode,
   site,
   token,
+  frameworkConfig,
   record,
   onSaved,
 }: PageProps & {
   mode: "create" | "edit";
-  record?: CompassContentRecord;
+  record?: DirectoryContentRecord;
   onSaved: () => void;
 }) {
-  const [contentType, setContentType] = useState<CompassContentType>(record?.contentType ?? "article");
+  const recordCategory = record?.category;
+  const categoryOptions = useMemo(() => {
+    const categories = (frameworkConfig ?? DEFAULT_FRAMEWORK_CONFIG).spaceCategories;
+    const list = categories.map((cat) => ({ value: cat.slug, label: `${cat.name} (${cat.slug})` }));
+    if (recordCategory && !list.some((item) => item.value === recordCategory)) {
+      list.unshift({ value: recordCategory, label: recordCategory });
+    }
+    if (list.length === 0) {
+      list.push({ value: "general", label: "通用 (general)" });
+    }
+    return list;
+  }, [frameworkConfig, recordCategory]);
+
+  const [contentType, setContentType] = useState<DirectoryContentType>(record?.contentType ?? "guide");
   const [title, setTitle] = useState(record?.title ?? "");
   const [summary, setSummary] = useState(record?.summary ?? "");
   const [body, setBody] = useState(record?.body ?? "");
-  const [domain, setDomain] = useState<Domain>(record?.domain ?? "creative");
+  const [category, setCategory] = useState<DirectoryCategory>(
+    record?.category ?? categoryOptions[0]?.value ?? "general",
+  );
   const [metadata, setMetadata] = useState(() => JSON.stringify(record?.metadata ?? { tags: [] }, null, 2));
   const [titleError, setTitleError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -72,6 +93,8 @@ export function ContentEditor({
     fallback: '{\n  "tags": []\n}',
   });
 
+  const directoryLabel = frameworkConfig?.labels.directoryLabel ?? "目录";
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
@@ -94,19 +117,19 @@ export function ContentEditor({
         title: currentTitle,
         summary,
         body,
-        domain,
+        category,
         metadata: parsedMetadata,
       };
 
       if (mode === "create") {
-        await createCompassContent(site, token, payload);
+        await createDirectoryContent(site, token, payload);
         setMessage("内容已创建");
       } else if (record) {
-        await updateCompassContent(site, token, record.id, {
+        await updateDirectoryContent(site, token, record.id, {
           title: currentTitle,
           summary,
           body,
-          domain,
+          category,
           metadata: parsedMetadata,
         });
         setMessage("内容已保存");
@@ -126,7 +149,9 @@ export function ContentEditor({
   return (
     <form className="detail-panel mb-6" noValidate onSubmit={save}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold text-ink">{mode === "create" ? "新建全球站内容" : "编辑全球站内容"}</h2>
+        <h2 className="font-semibold text-ink">
+          {mode === "create" ? `新建${directoryLabel}内容` : `编辑${directoryLabel}内容`}
+        </h2>
         <button className="primary-button ux-btn-squish" type="submit" aria-busy={saving}>
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           {saving ? "保存中" : "保存"}
@@ -138,25 +163,25 @@ export function ContentEditor({
           <select
             className="select-input mt-1.5 w-full"
             value={contentType}
-            onChange={(event) => setContentType(event.target.value as CompassContentType)}
+            onChange={(event) => setContentType(event.target.value as DirectoryContentType)}
           >
-            {compassContentTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
+            {directoryContentTypes.map((type) => (
+              <option key={type.value} value={type.value}>
+                {type.label}
               </option>
             ))}
           </select>
         </label>
         <label className="field-label">
-          领域
+          分类
           <select
             className="select-input mt-1.5 w-full"
-            value={domain}
-            onChange={(event) => setDomain(event.target.value as Domain)}
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
           >
-            {compassDomains.map((item) => (
-              <option key={item} value={item}>
-                {item}
+            {categoryOptions.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
               </option>
             ))}
           </select>

@@ -1,5 +1,10 @@
 ﻿import { useCallback, useMemo, useRef, useState } from "react";
-import { getErrorMessage } from "@dianzi/shared";
+import {
+  ALL_WORKSPACES_ID,
+  DEFAULT_FRAMEWORK_CONFIG,
+  getErrorMessage,
+  type FrameworkWorkspaceConfig,
+} from "@dianzi/shared";
 import { ConfirmDialog, type ConfirmDialogRequest } from "../components/ConfirmDialog";
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
@@ -15,7 +20,12 @@ interface PendingFlagToggle {
   dialog: ConfirmDialogRequest;
 }
 
-export function FlagsPage({ site, token }: PageProps) {
+interface WorkspaceFlagGroup {
+  workspace: FrameworkWorkspaceConfig;
+  items: FeatureFlag[];
+}
+
+export function FlagsPage({ site, token, frameworkConfig }: PageProps) {
   const [filterQuery, setFilterQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [pendingToggle, setPendingToggle] = useState<PendingFlagToggle | null>(null);
@@ -30,29 +40,52 @@ export function FlagsPage({ site, token }: PageProps) {
     fallback: "",
   });
 
-  const cnLoad = useCallback((signal?: AbortSignal) => getFeatureFlags("cn", token, signal), [token]);
-  const cnResource = useApiResource(cnLoad);
+  const targetWorkspaces = useMemo<FrameworkWorkspaceConfig[]>(() => {
+    const configured =
+      frameworkConfig && frameworkConfig.workspaces.length > 0
+        ? frameworkConfig.workspaces
+        : DEFAULT_FRAMEWORK_CONFIG.workspaces;
+    if (site === ALL_WORKSPACES_ID) {
+      return configured;
+    }
+    const matched = configured.find((ws) => ws.id === site);
+    return matched ? [matched] : [{ id: site, label: site }];
+  }, [frameworkConfig, site]);
 
-  const comLoad = useCallback((signal?: AbortSignal) => getFeatureFlags("com", token, signal), [token]);
-  const comResource = useApiResource(comLoad);
+  const load = useCallback(
+    async (signal?: AbortSignal): Promise<WorkspaceFlagGroup[]> => {
+      const results = await Promise.all(
+        targetWorkspaces.map(async (workspace) => {
+          const response = await getFeatureFlags(workspace.id, token, signal);
+          return {
+            workspace,
+            items: response.items ?? [],
+          };
+        }),
+      );
+      return results;
+    },
+    [targetWorkspaces, token],
+  );
+  const resource = useApiResource(load);
 
-  const cnFlags = useMemo(() => {
-    const all = cnResource.data?.items ?? [];
+  const filteredGroups = useMemo(() => {
+    const groups = resource.data ?? [];
     const q = filterQuery.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (f) => f.key.toLowerCase().includes(q) || (f.description || "").toLowerCase().includes(q),
-    );
-  }, [cnResource.data?.items, filterQuery]);
+    return groups.map((group) => ({
+      workspace: group.workspace,
+      items: q
+        ? group.items.filter(
+            (f) => f.key.toLowerCase().includes(q) || (f.description || "").toLowerCase().includes(q),
+          )
+        : group.items,
+    }));
+  }, [resource.data, filterQuery]);
 
-  const comFlags = useMemo(() => {
-    const all = comResource.data?.items ?? [];
-    const q = filterQuery.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (f) => f.key.toLowerCase().includes(q) || (f.description || "").toLowerCase().includes(q),
-    );
-  }, [comResource.data?.items, filterQuery]);
+  const totalFlagsCount = useMemo(
+    () => filteredGroups.reduce((sum, group) => sum + group.items.length, 0),
+    [filteredGroups],
+  );
 
   const requestToggle = (flag: FeatureFlag) => {
     const nextEnabled = !flag.enabled;
@@ -62,9 +95,9 @@ export function FlagsPage({ site, token }: PageProps) {
       dialog: {
         title: nextEnabled ? "确认开启功能开关" : "确认关闭功能开关",
         impactScope: nextEnabled
-          ? "开启后对应站点将立即启用该功能分支并记录审计日志。"
-          : "关闭后对应站点将立即停止该功能分支，线上用户可能受影响。",
-        targetSummary: `开关 ${flag.key} · 站点 ${flag.site} · ${flag.enabled ? "ON -> OFF" : "OFF -> ON"}`,
+          ? "开启后对应工作区将立即启用该功能分支并记录审计日志。"
+          : "关闭后对应工作区将立即停止该功能分支，线上用户可能受影响。",
+        targetSummary: `开关 ${flag.key} · 工作区 ${flag.site} · ${flag.enabled ? "ON -> OFF" : "OFF -> ON"}`,
         confirmLabel: nextEnabled ? "确认开启" : "确认关闭",
         tone: nextEnabled ? "primary" : "danger",
         actionName: "admin_feature_flag_toggle",
@@ -81,7 +114,7 @@ export function FlagsPage({ site, token }: PageProps) {
     setMessage(null);
     try {
       await updateSiteConfig(
-        site,
+        pendingToggle.flag.site || site,
         token,
         pendingToggle.flag.id,
         { value: { enabled: pendingToggle.nextEnabled } },
@@ -90,8 +123,7 @@ export function FlagsPage({ site, token }: PageProps) {
       if (controller.signal.aborted) return;
       setMessage(`功能开关 ${pendingToggle.flag.key} 已${pendingToggle.nextEnabled ? "开启" : "关闭"}`);
       setPendingToggle(null);
-      cnResource.refresh();
-      comResource.refresh();
+      resource.refresh();
     } catch (err) {
       if (controller.signal.aborted) return;
       setMessage(getErrorMessage(err, "切换功能开关失败"));
@@ -157,45 +189,37 @@ export function FlagsPage({ site, token }: PageProps) {
         </div>
       </div>
 
-      <div className="grid gap-8 xl:grid-cols-2">
-        <DataState
-          loading={cnResource.loading}
-          error={cnResource.error}
-          empty={cnFlags.length === 0}
-          emptyText="暂无功能开关"
-          onRetry={cnResource.refresh}
-          onCancel={cnResource.cancel}
-        >
-          <section className="detail-panel">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-ink">校园站</h2>
-              <span className="ux-tabular text-xs text-neutral-500" data-tabular="true">
-                {cnFlags.length} 个开关
-              </span>
-            </div>
-            <div className="table-list">{cnFlags.map((flag) => renderFlagRow(flag))}</div>
-          </section>
-        </DataState>
-
-        <DataState
-          loading={comResource.loading}
-          error={comResource.error}
-          empty={comFlags.length === 0}
-          emptyText="暂无功能开关"
-          onRetry={comResource.refresh}
-          onCancel={comResource.cancel}
-        >
-          <section className="detail-panel">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-ink">全球站</h2>
-              <span className="ux-tabular text-xs text-neutral-500" data-tabular="true">
-                {comFlags.length} 个开关
-              </span>
-            </div>
-            <div className="table-list">{comFlags.map((flag) => renderFlagRow(flag))}</div>
-          </section>
-        </DataState>
-      </div>
+      <DataState
+        loading={resource.loading}
+        error={resource.error}
+        empty={totalFlagsCount === 0}
+        emptyText="暂无功能开关"
+        onRetry={resource.refresh}
+        onCancel={resource.cancel}
+      >
+        <div className={`grid gap-8 ${filteredGroups.length > 1 ? "xl:grid-cols-2" : ""}`}>
+          {filteredGroups.map((group) => (
+            <section className="detail-panel" key={group.workspace.id}>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="font-semibold text-ink">
+                  {group.workspace.label}
+                  <span className="ml-2 text-xs font-normal text-neutral-500">
+                    ({group.workspace.id})
+                  </span>
+                </h2>
+                <span className="ux-tabular text-xs text-neutral-500" data-tabular="true">
+                  {group.items.length} 个开关
+                </span>
+              </div>
+              {group.items.length === 0 ? (
+                <div className="text-sm text-neutral-500">该工作区暂无匹配的功能开关</div>
+              ) : (
+                <div className="table-list">{group.items.map((flag) => renderFlagRow(flag))}</div>
+              )}
+            </section>
+          ))}
+        </div>
+      </DataState>
 
       <ConfirmDialog
         request={pendingToggle?.dialog ?? null}

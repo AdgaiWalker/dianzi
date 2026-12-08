@@ -60,6 +60,8 @@ export function ReviewQueue({ site, token }: PageProps) {
           <option value="ai_output_review">AI 抽检</option>
           <option value="application_review">申请审核</option>
           <option value="space_claim">空间认领</option>
+          <option value="member_verification">成员核验</option>
+          <option value="content_review">内容审核</option>
         </select>
       </div>
       <DataState

@@ -92,7 +92,7 @@ export function UsersPage({ site, token, currentUser }: PageProps & { currentUse
         title: nextDisabled ? "确认禁用用户账号" : "确认启用用户账号",
         impactScope: nextDisabled
           ? "禁用后该账号将立即失效现有登录会话，无法访问前台与后台接口。"
-          : "启用后该账号将恢复对应站点的正常登录与访问权限。",
+          : "启用后该账号将恢复对应工作区的正常登录与访问权限。",
         targetSummary: `用户 ${user.name || user.username}（${user.username} · ID ${user.id} · ${user.site}）`,
         confirmLabel: nextDisabled ? "确认禁用" : "确认启用",
         tone: nextDisabled ? "danger" : "primary",
@@ -199,7 +199,7 @@ export function UsersPage({ site, token, currentUser }: PageProps & { currentUse
             <thead>
               <tr>
                 <th scope="col">用户</th>
-                <th scope="col">站点</th>
+                <th scope="col">工作区</th>
                 <th scope="col">状态</th>
                 <th scope="col">角色</th>
                 <th scope="col">操作</th>

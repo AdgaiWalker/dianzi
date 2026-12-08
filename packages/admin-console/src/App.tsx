@@ -1,7 +1,9 @@
 import {
   Suspense,
   lazy,
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -29,7 +31,20 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { getErrorMessage, type SiteContext } from "@dianzi/shared";
+import {
+  ALL_WORKSPACES_ID,
+  DEFAULT_FRAMEWORK_CONFIG,
+  DEFAULT_WORKSPACE_ID,
+  UX_BACKGROUND_SYNC_EVENT,
+  getErrorMessage,
+  isWorkspaceId,
+  normalizeFrameworkConfig,
+  type FrameworkBrandConfig,
+  type FrameworkConfig,
+  type FrameworkWorkspaceConfig,
+  type SiteContext,
+  type WorkspaceId,
+} from "@dianzi/shared";
 import { CheckupDrawer } from "./components/CheckupDrawer";
 import { readSession, isAdminRole } from "./lib/session";
 import {
@@ -40,7 +55,7 @@ import {
   useImeGuard,
 } from "./lib/ux";
 import type { AdminSession } from "./types";
-import { loginAdmin } from "./services/api";
+import { getFrameworkConfig, loginAdmin } from "./services/api";
 
 const Dashboard = lazy(() => import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })));
 const ReviewQueue = lazy(() => import("./pages/ReviewQueue").then((m) => ({ default: m.ReviewQueue })));
@@ -73,7 +88,30 @@ const secondaryNavItems = [
   { to: "/billing", label: "支付管理", icon: CreditCard },
 ];
 
-const concreteSites: Array<Exclude<SiteContext, "all">> = ["cn", "com"];
+function formatConsoleTitle(brand: FrameworkBrandConfig): string {
+  const defaultBrand = DEFAULT_FRAMEWORK_CONFIG.brand;
+  if (brand.name && brand.name !== defaultBrand.name) {
+    return `${brand.name} 控制台`;
+  }
+  if (brand.shortName && brand.shortName !== defaultBrand.shortName) {
+    return `${brand.shortName}控制台`;
+  }
+  return "点子框架控制台";
+}
+
+function resolveConcreteWorkspaces(
+  configured: readonly FrameworkWorkspaceConfig[],
+  userSite?: string,
+): FrameworkWorkspaceConfig[] {
+  const base =
+    configured.length > 0
+      ? configured.map((ws) => ({ ...ws }))
+      : DEFAULT_FRAMEWORK_CONFIG.workspaces.map((ws) => ({ ...ws }));
+  if (userSite && isWorkspaceId(userSite) && !base.some((ws) => ws.id === userSite)) {
+    base.push({ id: userSite, label: userSite });
+  }
+  return base;
+}
 
 function RouteSkeleton() {
   return (
@@ -93,10 +131,48 @@ function RouteSkeleton() {
 export default function App() {
   const location = useLocation();
   const [session, setSession] = useState<AdminSession | null>(() => readSession());
-  const [site, setSite] = useState<SiteContext>(() => readSession()?.user.site ?? "cn");
+  const [frameworkConfig, setFrameworkConfig] = useState<FrameworkConfig>(() =>
+    normalizeFrameworkConfig(DEFAULT_FRAMEWORK_CONFIG),
+  );
+  const [site, setSite] = useState<SiteContext>(() => readSession()?.user.site ?? DEFAULT_WORKSPACE_ID);
   const [moreOpen, setMoreOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [checkupOpen, setCheckupOpen] = useState(false);
+
+  const consoleTitle = useMemo(
+    () => formatConsoleTitle(frameworkConfig.brand),
+    [frameworkConfig.brand],
+  );
+
+  useEffect(() => {
+    document.title = consoleTitle;
+  }, [consoleTitle]);
+
+  const loadFrameworkConfig = useCallback((signal?: AbortSignal) => {
+    return getFrameworkConfig(DEFAULT_WORKSPACE_ID, signal)
+      .then((nextConfig) => {
+        if (signal?.aborted) return;
+        setFrameworkConfig(nextConfig);
+      })
+      .catch((err) => {
+        if (signal?.aborted) return;
+        void err;
+      });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadFrameworkConfig(controller.signal);
+
+    const handleSync = () => {
+      void loadFrameworkConfig();
+    };
+    window.addEventListener(UX_BACKGROUND_SYNC_EVENT, handleSync);
+    return () => {
+      controller.abort();
+      window.removeEventListener(UX_BACKGROUND_SYNC_EVENT, handleSync);
+    };
+  }, [loadFrameworkConfig]);
 
   const saveSession = (nextSession: AdminSession) => {
     setSession(nextSession);
@@ -116,18 +192,23 @@ export default function App() {
   };
 
   if (!session) {
-    return <LoginPage onLogin={saveSession} />;
+    return <LoginPage onLogin={saveSession} frameworkConfig={frameworkConfig} />;
   }
 
-  const allowedSites: SiteContext[] = session.user.role === "admin" ? ["cn", "com", "all"] : [session.user.site];
+  const concreteWorkspaces = resolveConcreteWorkspaces(frameworkConfig.workspaces, session.user.site);
+  const canSwitchWorkspaces = session.user.role === "admin" && concreteWorkspaces.length > 1;
+  const allowedSites: SiteContext[] = canSwitchWorkspaces
+    ? [...concreteWorkspaces.map((ws) => ws.id), ALL_WORKSPACES_ID]
+    : [session.user.site];
   const effectiveSite = allowedSites.includes(site) ? site : session.user.site;
+  const activeWorkspace = concreteWorkspaces.find((ws) => ws.id === effectiveSite);
 
   return (
     <div className="min-h-screen bg-paper text-ink">
       <aside className="fixed inset-y-0 left-0 hidden w-60 border-r border-line bg-paper px-4 py-6 lg:block">
         <div className="mb-8 flex items-center gap-2.5 px-3">
           <ShieldCheck className="h-6 w-6 shrink-0 text-teal" aria-hidden="true" />
-          <span className="text-base font-semibold tracking-tight text-ink">点子统一后台</span>
+          <span className="truncate text-base font-semibold tracking-tight text-ink">{consoleTitle}</span>
         </div>
 
         <nav aria-label="主导航" className="space-y-1">
@@ -178,25 +259,46 @@ export default function App() {
         <header className="sticky top-0 z-20 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-xs font-medium text-neutral-500">站点</span>
-              <div
-                className="segmented ux-single-stroke"
-                data-ux-single-stroke="true"
-                role="group"
-                aria-label="当前站点"
-              >
-                {allowedSites.map((item) => (
+              <span className="text-xs font-medium text-neutral-500">工作区</span>
+              {canSwitchWorkspaces ? (
+                <div
+                  id="admin-workspace-switcher"
+                  className="segmented ux-single-stroke"
+                  data-ux-single-stroke="true"
+                  data-workspace-mode="multi"
+                  role="group"
+                  aria-label="当前工作区"
+                >
+                  {concreteWorkspaces.map((ws) => (
+                    <button
+                      key={ws.id}
+                      className={`${ws.id === effectiveSite ? "segmented-active" : "segmented-button"} ux-btn-squish`}
+                      type="button"
+                      aria-pressed={ws.id === effectiveSite}
+                      onClick={() => setSite(ws.id)}
+                    >
+                      {ws.label}
+                    </button>
+                  ))}
                   <button
-                    key={item}
-                    className={`${item === effectiveSite ? "segmented-active" : "segmented-button"} ux-btn-squish`}
+                    key={ALL_WORKSPACES_ID}
+                    className={`${ALL_WORKSPACES_ID === effectiveSite ? "segmented-active" : "segmented-button"} ux-btn-squish`}
                     type="button"
-                    aria-pressed={item === effectiveSite}
-                    onClick={() => setSite(item)}
+                    aria-pressed={ALL_WORKSPACES_ID === effectiveSite}
+                    onClick={() => setSite(ALL_WORKSPACES_ID)}
                   >
-                    {item}
+                    全部
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <span
+                  id="admin-workspace-indicator"
+                  data-workspace-mode="single"
+                  className="text-sm font-medium text-ink"
+                >
+                  {activeWorkspace ? `${activeWorkspace.label} (${activeWorkspace.id})` : effectiveSite}
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -271,19 +373,78 @@ export default function App() {
         <main className="px-4 py-6 md:px-8">
           <Suspense fallback={<RouteSkeleton />}>
             <Routes>
-              <Route path="/" element={<Dashboard site={effectiveSite} token={session.token} />} />
-              <Route path="/review" element={<ReviewQueue site={effectiveSite} token={session.token} />} />
-              <Route path="/review/:id" element={<ReviewDetail site={effectiveSite} token={session.token} />} />
-              <Route path="/users" element={<UsersPage site={effectiveSite} token={session.token} currentUser={session.user} />} />
-              <Route path="/content" element={<ContentPage site={effectiveSite} token={session.token} />} />
-              <Route path="/content/:id" element={<ContentDetailPage site={effectiveSite} token={session.token} />} />
-              <Route path="/compliance" element={<CompliancePage site={effectiveSite} token={session.token} />} />
-              <Route path="/flags" element={<FlagsPage site={effectiveSite} token={session.token} />} />
-              <Route path="/audit" element={<AuditPage site={effectiveSite} token={session.token} />} />
-              <Route path="/deliveries" element={<DeliveryPage site={effectiveSite} token={session.token} />} />
-              <Route path="/config" element={<ConfigPage site={effectiveSite} token={session.token} />} />
-              <Route path="/analytics" element={<AnalyticsPage site={effectiveSite} token={session.token} />} />
-              <Route path="/billing" element={<BillingPage site={effectiveSite} token={session.token} />} />
+              <Route
+                path="/"
+                element={<Dashboard site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/review"
+                element={<ReviewQueue site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/review/:id"
+                element={<ReviewDetail site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/users"
+                element={
+                  <UsersPage
+                    site={effectiveSite}
+                    token={session.token}
+                    currentUser={session.user}
+                    frameworkConfig={frameworkConfig}
+                  />
+                }
+              />
+              <Route
+                path="/content"
+                element={<ContentPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/content/:id"
+                element={
+                  <ContentDetailPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />
+                }
+              />
+              <Route
+                path="/compliance"
+                element={
+                  <CompliancePage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />
+                }
+              />
+              <Route
+                path="/flags"
+                element={<FlagsPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/audit"
+                element={<AuditPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/deliveries"
+                element={<DeliveryPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
+              <Route
+                path="/config"
+                element={
+                  <ConfigPage
+                    site={effectiveSite}
+                    token={session.token}
+                    frameworkConfig={frameworkConfig}
+                    onFrameworkConfigChange={setFrameworkConfig}
+                  />
+                }
+              />
+              <Route
+                path="/analytics"
+                element={
+                  <AnalyticsPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />
+                }
+              />
+              <Route
+                path="/billing"
+                element={<BillingPage site={effectiveSite} token={session.token} frameworkConfig={frameworkConfig} />}
+              />
             </Routes>
           </Suspense>
         </main>
@@ -299,8 +460,30 @@ export default function App() {
   );
 }
 
-export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => void }) {
-  const [site, setSite] = useState<Exclude<SiteContext, "all">>("cn");
+export function LoginPage({
+  onLogin,
+  frameworkConfig = DEFAULT_FRAMEWORK_CONFIG,
+}: {
+  onLogin: (session: AdminSession) => void;
+  frameworkConfig?: FrameworkConfig;
+}) {
+  const workspaces = useMemo(
+    () =>
+      frameworkConfig.workspaces.length > 0
+        ? frameworkConfig.workspaces
+        : DEFAULT_FRAMEWORK_CONFIG.workspaces,
+    [frameworkConfig.workspaces],
+  );
+  const consoleTitle = useMemo(
+    () => formatConsoleTitle(frameworkConfig.brand),
+    [frameworkConfig.brand],
+  );
+  const [selectedSite, setSelectedSite] = useState<WorkspaceId>(
+    () => workspaces[0]?.id ?? DEFAULT_WORKSPACE_ID,
+  );
+  const activeSite: WorkspaceId = workspaces.some((ws) => ws.id === selectedSite)
+    ? selectedSite
+    : (workspaces[0]?.id ?? DEFAULT_WORKSPACE_ID);
   const [account, setAccount] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -355,7 +538,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
       tier: "L2",
       outcome: "cancelled",
       durationMs: 0,
-      meta: { site },
+      meta: { workspace: activeSite },
     });
   };
 
@@ -407,7 +590,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
     setLoading(true);
 
     try {
-      const session = await loginAdmin(trimmedAccount, rawPassword, site, controller.signal);
+      const session = await loginAdmin(trimmedAccount, rawPassword, activeSite, controller.signal);
       if (controller.signal.aborted) return;
       if (!isAdminRole(session.user.role)) {
         setSubmitError("当前账号没有后台访问权限");
@@ -416,7 +599,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
           tier: "L2",
           outcome: "blocked",
           durationMs: Math.max(0, Date.now() - startedAt),
-          meta: { site, reason: "insufficient_role" },
+          meta: { workspace: activeSite, reason: "insufficient_role" },
         });
         return;
       }
@@ -426,7 +609,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
         outcome: "direct_hit",
         durationMs: Math.max(0, Date.now() - startedAt),
         defaultAttempt: "password_login",
-        meta: { site },
+        meta: { workspace: activeSite },
       });
       usernameDirty.resetDirty();
       passwordDirty.resetDirty();
@@ -441,7 +624,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
         outcome: "abandoned",
         durationMs: Math.max(0, Date.now() - startedAt),
         infraCode: "server_5xx",
-        meta: { site },
+        meta: { workspace: activeSite },
       });
     } finally {
       if (abortRef.current === controller) {
@@ -462,28 +645,41 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
         >
           <div className="mb-7 flex items-center gap-3">
             <ShieldCheck className="h-7 w-7 shrink-0 text-teal" aria-hidden="true" />
-            <h1 className="text-2xl font-semibold tracking-tight text-ink">点子统一后台</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">{consoleTitle}</h1>
           </div>
 
           <div className="section-divider">
-            <div className="mb-4">
-              <label htmlFor="admin-login-site" className="block text-sm font-medium text-neutral-700">
-                站点
-              </label>
-              <select
-                id="admin-login-site"
-                name="site"
-                className="select-input mt-1.5 min-h-11 w-full text-base"
-                value={site}
-                onChange={(event) => setSite(event.target.value as Exclude<SiteContext, "all">)}
+            {workspaces.length > 1 ? (
+              <div className="mb-4">
+                <label htmlFor="admin-login-workspace" className="block text-sm font-medium text-neutral-700">
+                  工作区
+                </label>
+                <select
+                  id="admin-login-workspace"
+                  name="workspace"
+                  className="select-input mt-1.5 min-h-11 w-full text-base"
+                  value={activeSite}
+                  onChange={(event) => setSelectedSite(event.target.value)}
+                >
+                  {workspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.label} ({ws.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div
+                id="admin-login-workspace-indicator"
+                data-workspace-mode="single"
+                className="mb-4 flex items-center justify-between text-xs text-neutral-500"
               >
-                {concreteSites.map((item) => (
-                  <option key={item} value={item}>
-                    {item === "cn" ? "校园站 (cn)" : "全球站 (com)"}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <span>工作区</span>
+                <span className="font-medium text-ink">
+                  {workspaces[0].label} ({workspaces[0].id})
+                </span>
+              </div>
+            )}
 
             <div className="mb-4">
               <label htmlFor="admin-login-username" className="block text-sm font-medium text-neutral-700">
@@ -617,7 +813,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
 
         <CheckupDrawer
           open={checkupOpen}
-          site={site}
+          site={activeSite}
           route="/login"
           lastError={submitError}
           onClose={() => setCheckupOpen(false)}

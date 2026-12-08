@@ -119,7 +119,7 @@ export function ReviewDetail({ site, token }: PageProps) {
             </div>
             <dl className="detail-grid">
               <div>
-                <dt>站点</dt>
+                <dt>工作区</dt>
                 <dd>{resource.data.site}</dd>
               </div>
               <div>
