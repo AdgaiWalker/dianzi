@@ -446,7 +446,7 @@ describe('frontlife pages', () => {
     expect(await screen.findByText('暂无本地结果')).toBeInTheDocument();
     expect(await screen.findByText('由 AI 生成，仅供参考')).toBeInTheDocument();
     expect(await screen.findByText(/AI 补充回答/)).toBeInTheDocument();
-    expect(apiMock.mock.searchAiStream).toHaveBeenCalledWith('打印店在哪', expect.any(Function));
+    expect(apiMock.mock.searchAiStream).toHaveBeenCalledWith('打印店在哪', expect.any(Function), expect.any(AbortSignal));
   });
 
   it('turns an empty search into a prefilled help post', async () => {
@@ -828,6 +828,9 @@ describe('frontlife pages', () => {
       target: { value: '毕业离校' },
     });
     fireEvent.click(screen.getByRole('button', { name: '提交注销申请' }));
+    expect(apiMock.mock.requestAccountDeletion).not.toHaveBeenCalled();
+    expect(await screen.findByText('确认提交注销申请')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认注销' }));
 
     await waitFor(() => {
       expect(apiMock.mock.requestAccountDeletion).toHaveBeenCalledWith({

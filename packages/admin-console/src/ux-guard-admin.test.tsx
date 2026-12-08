@@ -95,11 +95,47 @@ describe("admin-console Minimal UX Motion Guard invariants", () => {
     expect(password?.getAttribute("aria-invalid")).toBe("true");
     expect(password?.getAttribute("aria-describedby")).toBe("admin-login-password-error");
 
-    // WebKit 500ms IME Enter guard blocks Enter right after compositionend
+    // WebKit 500ms IME Enter guard: non-Enter keys during composition MUST NOT be prevented,
+    // while Enter during composition and the first Enter < 500ms after compositionend ARE prevented once
     fireEvent.compositionStart(username!);
+    for (const nonEnterKey of ["a", "Backspace", " "]) {
+      const nonEnterEvent = new KeyboardEvent("keydown", {
+        key: nonEnterKey,
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+      username!.dispatchEvent(nonEnterEvent);
+      expect(nonEnterEvent.defaultPrevented, `Non-Enter key "${nonEnterKey}" should not be prevented during composition`).toBe(false);
+    }
+
+    const composingEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    username!.dispatchEvent(composingEnter);
+    expect(composingEnter.defaultPrevented).toBe(true);
+
     fireEvent.compositionEnd(username!);
-    const blocked = !fireEvent.keyDown(username!, { key: "Enter" });
-    expect(blocked).toBe(true);
+    const postCompFirstEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: false,
+    });
+    username!.dispatchEvent(postCompFirstEnter);
+    expect(postCompFirstEnter.defaultPrevented).toBe(true);
+
+    const postCompSecondEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      isComposing: false,
+    });
+    username!.dispatchEvent(postCompSecondEnter);
+    expect(postCompSecondEnter.defaultPrevented).toBe(false);
     expect(onLogin).not.toHaveBeenCalled();
   });
 

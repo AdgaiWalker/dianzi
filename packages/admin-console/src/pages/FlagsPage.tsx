@@ -4,7 +4,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from "../components/ConfirmD
 import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { useApiResource } from "../components/useApiResource";
-import { useDirtyInput, useImeGuard } from "../lib/ux";
+import { shouldPreventImeEnter, useDirtyInput, useImeGuard } from "../lib/ux";
 import type { PageProps } from "../types";
 import type { FeatureFlag } from "../services/api";
 import { getFeatureFlags, updateSiteConfig } from "../services/api";
@@ -147,7 +147,7 @@ export function FlagsPage({ site, token }: PageProps) {
             onCompositionStart={imeGuard.onCompositionStart}
             onCompositionEnd={() => imeGuard.onCompositionEnd()}
             onKeyDown={(event) => {
-              if (imeGuard.shouldBlockEnter(event)) event.preventDefault();
+              if (shouldPreventImeEnter(imeGuard, event)) event.preventDefault();
             }}
             onChange={(event) => {
               filterDirty.markDirty();

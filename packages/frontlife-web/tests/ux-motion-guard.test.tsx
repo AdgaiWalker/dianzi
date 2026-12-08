@@ -27,6 +27,12 @@ const apiMock = vi.hoisted(() => {
     register: vi.fn(),
     generateArticleDraft: vi.fn(),
     createArticle: vi.fn(),
+    getProfile: vi.fn(),
+    getCertificationStatus: vi.fn(),
+    applyCertification: vi.fn(),
+    requestAccountDeletion: vi.fn(),
+    exportUserData: vi.fn(),
+    createSpace: vi.fn(),
   };
 
   const ns = new Proxy({} as Record<string, unknown>, {
@@ -118,6 +124,26 @@ describe('frontlife minimal-ux-motion-guard invariants (TB-01..TB-07)', () => {
     apiMock.mock.search.mockResolvedValue({ articles: [], posts: [], spaces: [] });
     apiMock.mock.searchAiStream.mockResolvedValue(undefined);
     apiMock.mock.listLegalDocuments.mockResolvedValue({ items: [] });
+    apiMock.mock.getProfile.mockResolvedValue({
+      user: { id: '1', name: '张同学', school: '黑河学院' },
+      stats: { helpedCount: 1, articleCount: 0, favoriteCount: 0 },
+      spaces: [],
+      contents: [],
+      favorites: [],
+      canCreateSpace: false,
+    });
+    apiMock.mock.getCertificationStatus.mockResolvedValue({ certification: { status: 'none' } });
+    apiMock.mock.applyCertification.mockResolvedValue({
+      certification: { status: 'pending', submittedAt: '2026-04-24T12:00:00.000Z' },
+    });
+    apiMock.mock.requestAccountDeletion.mockResolvedValue({
+      id: 'deletion-1',
+      userId: '1',
+      site: 'cn',
+      status: 'pending',
+      reason: '毕业离校',
+      requestedAt: '2026-04-24T12:00:00.000Z',
+    });
   });
 
   afterEach(() => {
@@ -282,24 +308,145 @@ describe('frontlife minimal-ux-motion-guard invariants (TB-01..TB-07)', () => {
     expect(String(reqInit.body)).toContain(UX_PROMPT_NEGATIVE_GUARDRAIL);
   });
 
-  it('cancels AI fallback streaming immediately on demand in SearchResultPage', async () => {
+  it('cancels AI fallback streaming and aborts in-flight AbortSignal on stop click and unmount', async () => {
     let emitDelta: ((delta: string) => void) | null = null;
-    apiMock.mock.searchAiStream.mockImplementationOnce((_q: string, onDelta: (delta: string) => void) => {
-      emitDelta = onDelta;
-      return new Promise(() => {});
-    });
+    let capturedSignal: AbortSignal | undefined;
+    apiMock.mock.searchAiStream.mockImplementationOnce(
+      (_q: string, onDelta: (delta: string) => void, signal?: AbortSignal) => {
+        emitDelta = onDelta;
+        capturedSignal = signal;
+        return new Promise(() => {});
+      },
+    );
 
-    renderRoute('/search?q=夜宵摊位置');
+    const view1 = renderRoute('/search?q=夜宵摊位置');
 
     const cancelBtn = await screen.findByRole('button', { name: '停止生成' });
+    expect(capturedSignal).toBeInstanceOf(AbortSignal);
+    expect(capturedSignal?.aborted).toBe(false);
+
     fireEvent.click(cancelBtn);
 
+    expect(capturedSignal?.aborted).toBe(true);
     expect(screen.queryByRole('button', { name: '停止生成' })).not.toBeInTheDocument();
     expect(screen.getByText(/已取消 AI 生成/)).toBeInTheDocument();
 
     // Late deltas arriving after abort must be ignored
     emitDelta?.('被丢弃的残留片段');
     expect(screen.queryByText(/被丢弃的残留片段/)).not.toBeInTheDocument();
+    view1.unmount();
+
+    // Unmounting mid-stream also aborts the passed AbortSignal
+    let unmountSignal: AbortSignal | undefined;
+    apiMock.mock.searchAiStream.mockImplementationOnce(
+      (_q: string, _onDelta: (delta: string) => void, signal?: AbortSignal) => {
+        unmountSignal = signal;
+        return new Promise(() => {});
+      },
+    );
+    const view2 = renderRoute('/search?q=图书馆自习室');
+    await screen.findByRole('button', { name: '停止生成' });
+    expect(unmountSignal?.aborted).toBe(false);
+    view2.unmount();
+    expect(unmountSignal?.aborted).toBe(true);
+  });
+
+  it('gates L3 account deletion behind native dialog with lossless cancel and explicit confirmation', async () => {
+    useUserStore.getState().setToken('test-token');
+    useUserStore.getState().setUser('1', '张同学');
+    useUserStore.getState().setPermissions({ canPost: true, canWrite: false, canCreateSpace: false });
+    apiMock.mock.requestAccountDeletion.mockClear();
+
+    renderRoute('/me');
+
+    const reasonInput = (await screen.findByPlaceholderText('注销原因（可选）')) as HTMLTextAreaElement;
+    fireEvent.change(reasonInput, { target: { value: '毕业离校' } });
+
+    // Single click must NOT call L3 API; must open confirmation dialog
+    fireEvent.click(screen.getByRole('button', { name: '提交注销申请' }));
+    expect(apiMock.mock.requestAccountDeletion).not.toHaveBeenCalled();
+    expect(await screen.findByText('确认提交注销申请')).toBeInTheDocument();
+
+    // Cancel returns losslessly and preserves reason draft
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByText('确认提交注销申请')).not.toBeInTheDocument();
+    expect(apiMock.mock.requestAccountDeletion).not.toHaveBeenCalled();
+    expect(reasonInput.value).toBe('毕业离校');
+
+    // Explicit confirm executes L3 request
+    fireEvent.click(screen.getByRole('button', { name: '提交注销申请' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认注销' }));
+    await waitFor(() => {
+      expect(apiMock.mock.requestAccountDeletion).toHaveBeenCalledWith({ reason: '毕业离校' });
+    });
+  });
+
+  it('wires novalidate aria-invalid/aria-describedby focus and IME Enter guard on Explore create-space and Profile cert forms without blocking non-Enter keys', async () => {
+    useUserStore.getState().setToken('test-token');
+    useUserStore.getState().setUser('1', '张同学');
+    apiMock.mock.getPermissions.mockResolvedValue({ canPost: true, canWrite: false, canCreateSpace: true });
+    useUserStore.getState().setPermissions({ canPost: true, canWrite: false, canCreateSpace: true });
+
+    const exploreView = renderRoute('/explore');
+    fireEvent.click(await screen.findByRole('button', { name: '新建空间' }));
+
+    const form = exploreView.container.querySelector('#explore-create-space-form') as HTMLFormElement;
+    const titleInput = exploreView.container.querySelector('#explore-space-title') as HTMLInputElement;
+    const descInput = exploreView.container.querySelector('#explore-space-description') as HTMLTextAreaElement;
+    expect(form.noValidate).toBe(true);
+
+    // Empty submit focuses title with aria-invalid + aria-describedby
+    fireEvent.click(screen.getByRole('button', { name: '创建空间' }));
+    expect(titleInput.getAttribute('aria-invalid')).toBe('true');
+    expect(titleInput.getAttribute('aria-describedby')).toBe('explore-create-error');
+    expect(document.activeElement).toBe(titleInput);
+
+    // Non-Enter keys during IME composition must NOT be defaultPrevented; Enter within 500ms IS prevented once
+    fireEvent.compositionStart(titleInput);
+    const letterEvent = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
+    titleInput.dispatchEvent(letterEvent);
+    expect(letterEvent.defaultPrevented).toBe(false);
+    fireEvent.compositionEnd(titleInput);
+    const imeEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    titleInput.dispatchEvent(imeEnter);
+    expect(imeEnter.defaultPrevented).toBe(true);
+
+    // Fill title + slug (auto-filled when latin) and submit to verify description receives focus + aria-invalid
+    fireEvent.change(titleInput, { target: { value: 'club-life' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建空间' }));
+    expect(descInput.getAttribute('aria-invalid')).toBe('true');
+    expect(descInput.getAttribute('aria-describedby')).toBe('explore-create-error');
+    expect(document.activeElement).toBe(descInput);
+    exploreView.unmount();
+
+    // Profile student certification form novalidate a11y + IME Enter guard
+    const profileView = renderRoute('/me');
+    fireEvent.click(await screen.findByRole('button', { name: '申请认证' }));
+    const certForm = profileView.container.querySelector('#frontlife-cert-form') as HTMLFormElement;
+    const schoolIdInput = profileView.container.querySelector('#cert-school-id') as HTMLInputElement;
+    const schoolNameInput = profileView.container.querySelector('#cert-school-name') as HTMLInputElement;
+    expect(certForm.noValidate).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '提交申请' }));
+    expect(schoolIdInput.getAttribute('aria-invalid')).toBe('true');
+    expect(schoolIdInput.getAttribute('aria-describedby')).toBe('cert-form-error');
+    expect(document.activeElement).toBe(schoolIdInput);
+
+    fireEvent.compositionStart(schoolIdInput);
+    const bsEvent = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
+    schoolIdInput.dispatchEvent(bsEvent);
+    expect(bsEvent.defaultPrevented).toBe(false);
+    fireEvent.compositionEnd(schoolIdInput);
+    const certImeEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    schoolIdInput.dispatchEvent(certImeEnter);
+    expect(certImeEnter.defaultPrevented).toBe(true);
+
+    fireEvent.change(schoolIdInput, { target: { value: 'heihe' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交申请' }));
+    expect(schoolNameInput.getAttribute('aria-invalid')).toBe('true');
+    expect(schoolNameInput.getAttribute('aria-describedby')).toBe('cert-form-error');
+    expect(document.activeElement).toBe(schoolNameInput);
+    profileView.unmount();
   });
 
   it('renders ground-truth .ux-skeleton elements without animate-pulse', () => {

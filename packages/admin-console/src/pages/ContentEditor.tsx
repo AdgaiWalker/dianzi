@@ -7,7 +7,7 @@ import {
   type Domain,
   type CreateContentRequest,
 } from "@dianzi/shared";
-import { useDirtyInput, useImeGuard } from "../lib/ux";
+import { shouldPreventImeEnter, useDirtyInput, useImeGuard } from "../lib/ux";
 import { createCompassContent, updateCompassContent } from "../services/api";
 import type { PageProps } from "../types";
 
@@ -177,7 +177,7 @@ export function ContentEditor({
           onCompositionStart={imeGuard.onCompositionStart}
           onCompositionEnd={() => imeGuard.onCompositionEnd()}
           onKeyDown={(event) => {
-            if (imeGuard.shouldBlockEnter(event)) event.preventDefault();
+            if (shouldPreventImeEnter(imeGuard, event)) event.preventDefault();
           }}
           onChange={(event) => {
             titleDirty.markDirty();

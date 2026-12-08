@@ -99,11 +99,15 @@ export default function SearchResultPage() {
       setAiLoading(true);
       const startedAt = Date.now();
       try {
-        await api.searchAiStream(query, (delta) => {
-          if (!controller.signal.aborted) {
-            setAiAnswer((current) => current + delta);
-          }
-        });
+        await api.searchAiStream(
+          query,
+          (delta) => {
+            if (!controller.signal.aborted) {
+              setAiAnswer((current) => current + delta);
+            }
+          },
+          controller.signal,
+        );
         if (!controller.signal.aborted) {
           frontlifeEpisodeLogger.record({
             action: 'frontlife_ai_search_fallback',

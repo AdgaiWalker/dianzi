@@ -23,10 +23,12 @@ export default function ExplorePage() {
   const [createLoading, setCreateLoading] = useState(false);
   const [createError, setCreateError] = useState('');
   const [createMessage, setCreateMessage] = useState('');
+  const [invalidField, setInvalidField] = useState<'title' | 'slug' | 'description' | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const slugRef = useRef<HTMLInputElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
   const imeGuardRef = useRef(createImeEnterGuard());
+  const filterImeGuardRef = useRef(createImeEnterGuard());
 
   useEffect(() => {
     let cancelled = false;
@@ -58,26 +60,36 @@ export default function ExplorePage() {
     })
     .sort((a, b) => b.recentActiveAt.localeCompare(a.recentActiveAt));
 
+  const handleCreateImeKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if ((event.key === 'Enter' || event.keyCode === 13) && imeGuardRef.current.shouldBlockEnter(event)) {
+      event.preventDefault();
+    }
+  };
+
   const createSpace = async (event?: React.FormEvent) => {
     event?.preventDefault();
     if (!token) return navigate('/login');
     if (createLoading) return;
     if (!spaceTitle.trim()) {
+      setInvalidField('title');
       setCreateError('请填写空间名称。');
       titleRef.current?.focus();
       return;
     }
     if (!spaceSlug.trim()) {
+      setInvalidField('slug');
       setCreateError('请填写空间标识。');
       slugRef.current?.focus();
       return;
     }
     if (!spaceDescription.trim()) {
+      setInvalidField('description');
       setCreateError('请填写空间说明。');
       descRef.current?.focus();
       return;
     }
 
+    setInvalidField(null);
     setCreateLoading(true);
     setCreateError('');
     setCreateMessage('');
@@ -127,6 +139,7 @@ export default function ExplorePage() {
 
       {token && canCreateSpace && createOpen && (
         <form
+          id="explore-create-space-form"
           noValidate
           onSubmit={createSpace}
           className="ux-single-stroke mb-6 grid gap-3 bg-bg-subtle p-4"
@@ -135,20 +148,44 @@ export default function ExplorePage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <input
               ref={titleRef}
+              id="explore-space-title"
+              aria-label="空间名称"
               required
               value={spaceTitle}
               onChange={(event) => {
                 setSpaceTitle(event.target.value);
                 if (!spaceSlug.trim()) setSpaceSlug(normalizeSlug(event.target.value));
+                if (invalidField === 'title' && event.target.value.trim()) {
+                  setInvalidField(null);
+                  setCreateError('');
+                }
               }}
+              onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+              onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+              onKeyDown={handleCreateImeKeyDown}
+              aria-invalid={invalidField === 'title' ? 'true' : 'false'}
+              aria-describedby={invalidField === 'title' ? 'explore-create-error' : undefined}
               placeholder="空间名称，例如：社团活动"
               className="h-11 rounded-lg bg-white px-3 text-sm outline-none"
             />
             <input
               ref={slugRef}
+              id="explore-space-slug"
+              aria-label="空间标识"
               required
               value={spaceSlug}
-              onChange={(event) => setSpaceSlug(normalizeSlug(event.target.value))}
+              onChange={(event) => {
+                setSpaceSlug(normalizeSlug(event.target.value));
+                if (invalidField === 'slug' && event.target.value.trim()) {
+                  setInvalidField(null);
+                  setCreateError('');
+                }
+              }}
+              onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+              onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+              onKeyDown={handleCreateImeKeyDown}
+              aria-invalid={invalidField === 'slug' ? 'true' : 'false'}
+              aria-describedby={invalidField === 'slug' ? 'explore-create-error' : undefined}
               placeholder="空间标识，例如：club-events"
               className="h-11 rounded-lg bg-white px-3 text-sm outline-none"
             />
@@ -167,14 +204,27 @@ export default function ExplorePage() {
           </select>
           <textarea
             ref={descRef}
+            id="explore-space-description"
+            aria-label="空间说明"
             required
             value={spaceDescription}
-            onChange={(event) => setSpaceDescription(event.target.value)}
+            onChange={(event) => {
+              setSpaceDescription(event.target.value);
+              if (invalidField === 'description' && event.target.value.trim()) {
+                setInvalidField(null);
+                setCreateError('');
+              }
+            }}
+            onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
+            onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+            onKeyDown={handleCreateImeKeyDown}
+            aria-invalid={invalidField === 'description' ? 'true' : 'false'}
+            aria-describedby={invalidField === 'description' ? 'explore-create-error' : undefined}
             placeholder="说明这个空间要解决什么问题"
             className="h-24 resize-none rounded-lg bg-white px-3 py-2 text-sm leading-6 outline-none"
           />
           {createError && (
-            <div role="status" className="missing-guidance text-sm text-rose-custom">
+            <div id="explore-create-error" role="status" className="missing-guidance text-sm text-rose-custom">
               {createError}
             </div>
           )}
@@ -207,8 +257,13 @@ export default function ExplorePage() {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          onCompositionStart={() => imeGuardRef.current.onCompositionStart()}
-          onCompositionEnd={() => imeGuardRef.current.onCompositionEnd()}
+          onCompositionStart={() => filterImeGuardRef.current.onCompositionStart()}
+          onCompositionEnd={() => filterImeGuardRef.current.onCompositionEnd()}
+          onKeyDown={(event) => {
+            if ((event.key === 'Enter' || event.keyCode === 13) && filterImeGuardRef.current.shouldBlockEnter(event)) {
+              event.preventDefault();
+            }
+          }}
           placeholder="搜索空间..."
           className="h-full w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint"
         />

@@ -6,7 +6,7 @@ import { DataState } from "../components/DataState";
 import { PageShell } from "../components/PageShell";
 import { Pagination } from "../components/Pagination";
 import { useApiResource } from "../components/useApiResource";
-import { useDirtyInput, useImeGuard } from "../lib/ux";
+import { shouldPreventImeEnter, useDirtyInput, useImeGuard } from "../lib/ux";
 import { getAdminUsers, updateAdminUserRole, updateAdminUserStatus } from "../services/api";
 import type { PageProps } from "../types";
 
@@ -175,7 +175,7 @@ export function UsersPage({ site, token, currentUser }: PageProps & { currentUse
             onCompositionStart={imeGuard.onCompositionStart}
             onCompositionEnd={() => imeGuard.onCompositionEnd()}
             onKeyDown={(event) => {
-              if (imeGuard.shouldBlockEnter(event)) event.preventDefault();
+              if (shouldPreventImeEnter(imeGuard, event)) event.preventDefault();
             }}
             onChange={(event) => {
               filterDirty.markDirty();

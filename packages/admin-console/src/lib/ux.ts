@@ -11,6 +11,7 @@ import {
   resolveFieldValue,
   type EpisodeLogger,
   type ImeEnterGuard,
+  type ImeKeyEventLike,
 } from "@dianzi/shared";
 
 export const ADMIN_EPISODE_STORAGE_KEY = "dianzi_admin_ux_episodes";
@@ -23,6 +24,12 @@ export const adminEpisodeLogger: EpisodeLogger = createEpisodeLogger({
 export function useImeGuard(): ImeEnterGuard {
   const [guard] = useState<ImeEnterGuard>(() => createImeEnterGuard());
   return guard;
+}
+
+export function shouldPreventImeEnter(imeGuard: ImeEnterGuard, event: ImeKeyEventLike): boolean {
+  const isEnter = event.key === "Enter" || event.keyCode === 13 || event.nativeEvent?.keyCode === 13;
+  if (!isEnter) return false;
+  return imeGuard.shouldBlockEnter(event);
 }
 
 export interface UseDirtyInputOptions {

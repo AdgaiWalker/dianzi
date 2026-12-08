@@ -55,6 +55,7 @@ export default function PageLayout({ children }: PageLayoutProps) {
       )}
       <main
         className={cn(
+          'min-h-[calc(100vh-var(--nav-h))]',
           !sessionExpiredMessage && 'pt-nav-h',
           showBottomNav && 'pb-24 md:pb-0',
         )}

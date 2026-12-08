@@ -34,6 +34,7 @@ import { CheckupDrawer } from "./components/CheckupDrawer";
 import { readSession, isAdminRole } from "./lib/session";
 import {
   adminEpisodeLogger,
+  shouldPreventImeEnter,
   triggerBackgroundSync,
   useDirtyInput,
   useImeGuard,
@@ -339,7 +340,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
   }, []);
 
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (imeGuard.shouldBlockEnter(event)) {
+    if (shouldPreventImeEnter(imeGuard, event)) {
       event.preventDefault();
     }
   };

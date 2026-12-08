@@ -1,8 +1,22 @@
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Award, Bell, Bookmark, Download, FileText, LoaderCircle, Settings, ShieldCheck, Trash2, X } from 'lucide-react';
-import type { AccountDeletionRequestRecord } from '@dianzi/shared';
+import {
+  AlertTriangle,
+  Award,
+  Bell,
+  Bookmark,
+  Download,
+  FileText,
+  LoaderCircle,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { createImeEnterGuard, type AccountDeletionRequestRecord } from '@dianzi/shared';
 import LightDismissDialog from '@/components/LightDismissDialog';
 import { ErrorState, LoadingState } from '@/components/LoadingState';
+import { frontlifeEpisodeLogger } from '@/services/uxGuard';
 import { useUserStore } from '@/store/useUserStore';
 import { useProfileActions } from './profile/useProfileActions';
 import { useProfileData } from './profile/useProfileData';
@@ -30,12 +44,73 @@ export default function ProfilePage() {
     setCertSchoolName,
     certSubmitting,
     certError,
+    setCertError,
     exportData,
     requestDeletion,
     submitCertApplication,
     markNotificationAsRead,
     closeCertDialog,
   } = useProfileActions(setCertStatus);
+
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [certInvalidField, setCertInvalidField] = useState<'schoolId' | 'schoolName' | null>(null);
+  const certSchoolIdRef = useRef<HTMLInputElement>(null);
+  const certSchoolNameRef = useRef<HTMLInputElement>(null);
+  const certImeGuardRef = useRef(createImeEnterGuard());
+
+  const handleCloseCertDialog = () => {
+    setCertInvalidField(null);
+    closeCertDialog();
+  };
+
+  const handleCertSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (certSubmitting) return;
+    if (!certSchoolId.trim()) {
+      setCertInvalidField('schoolId');
+      setCertError('请填写学校 ID。');
+      certSchoolIdRef.current?.focus();
+      return;
+    }
+    if (!certSchoolName.trim()) {
+      setCertInvalidField('schoolName');
+      setCertError('请填写学校名称。');
+      certSchoolNameRef.current?.focus();
+      return;
+    }
+    setCertInvalidField(null);
+    await submitCertApplication();
+  };
+
+  const handleCertKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if ((event.key === 'Enter' || event.keyCode === 13) && certImeGuardRef.current.shouldBlockEnter(event)) {
+      event.preventDefault();
+    }
+  };
+
+  const handleCancelDeleteDialog = () => {
+    setDeleteDialogOpen(false);
+    frontlifeEpisodeLogger.record({
+      action: 'frontlife_account_deletion',
+      tier: 'L3',
+      outcome: 'cancelled',
+      durationMs: 0,
+      triggers: ['l3_confirm_cancelled'],
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (deletionLoading) return;
+    const startedAt = Date.now();
+    await requestDeletion();
+    setDeleteDialogOpen(false);
+    frontlifeEpisodeLogger.record({
+      action: 'frontlife_account_deletion',
+      tier: 'L3',
+      outcome: 'completed',
+      durationMs: Date.now() - startedAt,
+    });
+  };
 
   if (!token) {
     return (
@@ -246,7 +321,7 @@ export default function ProfilePage() {
             type="button"
             aria-busy={deletionLoading}
             onClick={() => {
-              if (!deletionLoading) requestDeletion();
+              if (!deletionLoading) setDeleteDialogOpen(true);
             }}
             className="ux-btn-squish mt-3 inline-flex min-h-10 items-center rounded-lg bg-rose-custom px-4 text-sm font-semibold text-white"
           >
@@ -266,13 +341,63 @@ export default function ProfilePage() {
         </div>
       </Section>
 
-      <LightDismissDialog open={certDialogOpen} onClose={closeCertDialog} ariaLabelledBy="student-cert-title">
+      <LightDismissDialog
+        open={deleteDialogOpen}
+        onClose={handleCancelDeleteDialog}
+        ariaLabelledBy="account-deletion-confirm-title"
+      >
+        <div className="ux-popover mx-auto w-full max-w-[420px] bg-white p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={18} className="text-rose-custom" aria-hidden="true" />
+              <h3 id="account-deletion-confirm-title" className="text-lg font-semibold text-ink">
+                确认提交注销申请
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelDeleteDialog}
+              aria-label="关闭注销确认窗口"
+              className="ux-btn-squish inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-faint hover:bg-bg-subtle hover:text-ink"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="text-sm leading-6 text-ink-secondary">
+            此操作属于高危不可逆请求（L3）。提交后进入后台处理，注销完成后你的账号、登录状态与关联个人数据将无法恢复；按 Esc 或点击取消将无损返回并保留当前填写内容。
+          </p>
+          {deletionReason.trim() && (
+            <div className="mt-3 rounded-lg bg-bg-subtle px-3 py-2 text-xs leading-5 text-ink-muted">
+              注销原因：{deletionReason.trim()}
+            </div>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              autoFocus
+              onClick={handleCancelDeleteDialog}
+              className="ux-btn-squish inline-flex min-h-10 items-center rounded-lg bg-bg-subtle px-4 text-sm font-medium text-ink-secondary hover:text-ink"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              aria-busy={deletionLoading}
+              onClick={handleConfirmDelete}
+              className="ux-btn-squish inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-custom px-4 text-sm font-semibold text-white"
+            >
+              {deletionLoading && <LoaderCircle size={15} className="mr-1.5 animate-spin" aria-hidden="true" />}
+              确认注销
+            </button>
+          </div>
+        </div>
+      </LightDismissDialog>
+
+      <LightDismissDialog open={certDialogOpen} onClose={handleCloseCertDialog} ariaLabelledBy="student-cert-title">
         <form
+          id="frontlife-cert-form"
           noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!certSubmitting) submitCertApplication();
-          }}
+          onSubmit={handleCertSubmit}
           className="ux-popover mx-auto w-full max-w-[420px] bg-white p-5"
         >
           <div className="mb-3 flex items-center justify-between">
@@ -284,7 +409,7 @@ export default function ProfilePage() {
             </div>
             <button
               type="button"
-              onClick={closeCertDialog}
+              onClick={handleCloseCertDialog}
               aria-label="关闭认证窗口"
               className="ux-btn-squish inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-faint hover:bg-bg-subtle hover:text-ink"
             >
@@ -300,9 +425,22 @@ export default function ProfilePage() {
                 学校 ID
               </label>
               <input
+                ref={certSchoolIdRef}
                 id="cert-school-id"
+                required
                 value={certSchoolId}
-                onChange={(e) => setCertSchoolId(e.target.value)}
+                onChange={(e) => {
+                  setCertSchoolId(e.target.value);
+                  if (certInvalidField === 'schoolId' && e.target.value.trim()) {
+                    setCertInvalidField(null);
+                    setCertError('');
+                  }
+                }}
+                onCompositionStart={() => certImeGuardRef.current.onCompositionStart()}
+                onCompositionEnd={() => certImeGuardRef.current.onCompositionEnd()}
+                onKeyDown={handleCertKeyDown}
+                aria-invalid={certInvalidField === 'schoolId' ? 'true' : 'false'}
+                aria-describedby={certInvalidField === 'schoolId' ? 'cert-form-error' : undefined}
                 placeholder="例如：heibeixueyuan"
                 className="h-10 w-full rounded-lg bg-bg-subtle px-3 text-sm outline-none"
               />
@@ -312,16 +450,29 @@ export default function ProfilePage() {
                 学校名称
               </label>
               <input
+                ref={certSchoolNameRef}
                 id="cert-school-name"
+                required
                 value={certSchoolName}
-                onChange={(e) => setCertSchoolName(e.target.value)}
+                onChange={(e) => {
+                  setCertSchoolName(e.target.value);
+                  if (certInvalidField === 'schoolName' && e.target.value.trim()) {
+                    setCertInvalidField(null);
+                    setCertError('');
+                  }
+                }}
+                onCompositionStart={() => certImeGuardRef.current.onCompositionStart()}
+                onCompositionEnd={() => certImeGuardRef.current.onCompositionEnd()}
+                onKeyDown={handleCertKeyDown}
+                aria-invalid={certInvalidField === 'schoolName' ? 'true' : 'false'}
+                aria-describedby={certInvalidField === 'schoolName' ? 'cert-form-error' : undefined}
                 placeholder="例如：黑河学院"
                 className="h-10 w-full rounded-lg bg-bg-subtle px-3 text-sm outline-none"
               />
             </div>
           </div>
           {certError && (
-            <div role="status" className="mt-3 text-sm text-rose-custom">
+            <div id="cert-form-error" role="status" className="missing-guidance mt-3 text-sm text-rose-custom">
               {certError}
             </div>
           )}
@@ -336,7 +487,7 @@ export default function ProfilePage() {
             </button>
             <button
               type="button"
-              onClick={closeCertDialog}
+              onClick={handleCloseCertDialog}
               className="ux-btn-squish inline-flex min-h-10 items-center rounded-lg bg-bg-subtle px-4 text-sm font-medium text-ink-secondary hover:text-ink"
             >
               取消

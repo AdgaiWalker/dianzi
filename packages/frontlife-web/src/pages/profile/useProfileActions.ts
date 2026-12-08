@@ -108,6 +108,7 @@ export function useProfileActions(setCertStatus: (status: CertificationStatus) =
     setCertSchoolName,
     certSubmitting,
     certError,
+    setCertError,
     exportData,
     requestDeletion,
     submitCertApplication,
