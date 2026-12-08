@@ -1,64 +1,63 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_FRAMEWORK_CONFIG, normalizeFrameworkConfig } from "@dianzi/shared";
 import { buildAiPretextMessages } from "../src/modules/ai-gateway/pretext";
 import { callGatewayChat } from "../src/modules/ai-gateway/service";
 import { buildRefineMessages } from "../src/modules/ideas/engine";
 
-describe("AI pretext", () => {
+describe("AI pretext (FrameworkConfig-driven)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     delete process.env.AI_API_KEY;
     delete process.env.AI_BASE_URL;
   });
 
-  it("builds site-specific global pretext messages", () => {
-    const cnMessages = buildAiPretextMessages({
-      site: "cn",
-      route: "ai-gateway.chat",
-      goal: "校园打印",
-      scenario: "campus_search",
-      messages: [{ role: "user", content: "打印店在哪" }],
-    });
-    const comMessages = buildAiPretextMessages({
-      site: "com",
-      route: "ai-gateway.chat",
-      goal: "论文写作",
-      scenario: "compass_solution",
-      messages: [{ role: "user", content: "写论文" }],
-    });
-
-    expect(cnMessages[0]).toMatchObject({ role: "system" });
-    expect(cnMessages[0].content).toContain("盘根校园");
-    expect(cnMessages[0].content).toContain("cn 用户数据绝不流向海外");
-    expect(cnMessages[0].content).toContain("campus_search");
-
-    expect(comMessages[0]).toMatchObject({ role: "system" });
-    expect(comMessages[0].content).toContain("盘根 AI 指南针");
-    expect(comMessages[0].content).toContain("禁止收集中国敏感个人信息");
-    expect(comMessages[0].content).toContain("compass_solution");
-  });
-
-  it("builds DIANZI pretext for ideas/refine route and preserves refine system prompt", () => {
-    const refineMessages = buildRefineMessages({
-      rawInput: "做一个自动整理报销单据的小工具",
-      sourceType: "work_efficiency",
+  it("derives pretext dynamically from FrameworkConfig brand, systemRole, and guidelines", () => {
+    const customConfig = normalizeFrameworkConfig({
+      brand: { name: "Acme Knowledge Hub" },
+      ai: {
+        systemRole: "你是 Acme 团队的内部协作助手。",
+        guidelines: ["仅依据团队知识库作答。", "敏感信息需人工复核。"],
+      },
     });
 
     const messages = buildAiPretextMessages({
-      site: "cn",
+      site: "default",
+      route: "ai-gateway.chat",
+      goal: "整理发布流程",
+      scenario: "search",
+      messages: [{ role: "user", content: "发布检查清单在哪里" }],
+      frameworkConfig: customConfig,
+    });
+
+    expect(messages[0]).toMatchObject({ role: "system" });
+    expect(messages[0].content).toContain("Acme Knowledge Hub");
+    expect(messages[0].content).toContain("你是 Acme 团队的内部协作助手。");
+    expect(messages[0].content).toContain("仅依据团队知识库作答。");
+    expect(messages[0].content).toContain("任务类型: search");
+    expect(messages[1]).toEqual({ role: "user", content: "发布检查清单在哪里" });
+  });
+
+  it("builds ideas_refine pretext with default FrameworkConfig and preserves refine system prompt", () => {
+    const refineMessages = buildRefineMessages({
+      rawInput: "做一个自动整理报销单据的小工具",
+      sourceType: "workflow_efficiency",
+    });
+
+    const messages = buildAiPretextMessages({
+      site: "default",
       route: "ideas/refine",
       messages: refineMessages,
     });
 
     expect(messages).toHaveLength(3);
     expect(messages[0]).toMatchObject({ role: "system" });
-    expect(messages[0].content).toContain("点子 DIANZI");
+    expect(messages[0].content).toContain(DEFAULT_FRAMEWORK_CONFIG.brand.name);
     expect(messages[0].content).toContain("ideas_refine");
-    expect(messages[0].content).not.toContain("盘根校园");
     expect(messages[1]).toEqual(refineMessages[0]);
     expect(messages[2]).toEqual(refineMessages[1]);
   });
 
-  it("injects global pretext before caller messages when sending model requests", async () => {
+  it("injects config-driven pretext before caller messages when sending model requests", async () => {
     process.env.AI_API_KEY = "test-key";
     process.env.AI_BASE_URL = "https://ai.example.test";
 
@@ -73,17 +72,23 @@ describe("AI pretext", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    const customConfig = normalizeFrameworkConfig({
+      brand: { name: "Nebula Studio" },
+      ai: { systemRole: "你是 Nebula Studio 的方案梳理助手。" },
+    });
+
     const result = await callGatewayChat({
-      site: "com",
+      site: "default",
       actor: null,
       guestKey: "pretext-test",
       route: "ai-gateway.chat",
+      frameworkConfig: customConfig,
       body: {
-        goal: "论文写作",
-        scenario: "compass_solution",
+        goal: "自动化测试",
+        scenario: "plan",
         messages: [
           { role: "system", content: "调用方局部提示" },
-          { role: "user", content: "帮我组合工具" },
+          { role: "user", content: "帮我拆解执行步骤" },
         ],
       },
       fallback: { choices: [{ message: { content: "fallback" } }] },
@@ -100,9 +105,10 @@ describe("AI pretext", () => {
 
     expect(requestBody.messages[0]).toMatchObject({ role: "system" });
     expect(requestBody.messages[0].content).toContain("AI Pretext");
-    expect(requestBody.messages[0].content).toContain("盘根 AI 指南针");
+    expect(requestBody.messages[0].content).toContain("Nebula Studio");
+    expect(requestBody.messages[0].content).toContain("你是 Nebula Studio 的方案梳理助手。");
     expect(requestBody.messages[1]).toEqual({ role: "system", content: "调用方局部提示" });
-    expect(requestBody.messages[2]).toEqual({ role: "user", content: "帮我组合工具" });
+    expect(requestBody.messages[2]).toEqual({ role: "user", content: "帮我拆解执行步骤" });
     expect(requestBody).not.toHaveProperty("goal");
     expect(requestBody).not.toHaveProperty("scenario");
   });

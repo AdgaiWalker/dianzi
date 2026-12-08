@@ -1,5 +1,11 @@
 import type { AnalyticsModuleStatus } from "./types";
-import type { BehaviorEventName, BehaviorEventRecord, SiteContext } from "@dianzi/shared";
+import {
+  ALL_WORKSPACES_ID,
+  type BehaviorEventName,
+  type BehaviorEventRecord,
+  type SiteContext,
+  type WorkspaceId,
+} from "@dianzi/shared";
 import { count, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import { behaviorEvents } from "../../db/schema";
@@ -9,7 +15,7 @@ export function getAnalyticsModuleStatus(): AnalyticsModuleStatus {
 }
 
 export async function createBehaviorEvent(input: {
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   userId: number | null;
   event: BehaviorEventName;
   metadata: Record<string, unknown>;
@@ -35,7 +41,7 @@ export async function listBehaviorEvents(site: SiteContext) {
   const rows = await db
     .select()
     .from(behaviorEvents)
-    .where(site === "all" ? sql`true` : eq(behaviorEvents.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(behaviorEvents.site, site))
     .orderBy(desc(behaviorEvents.createdAt))
     .limit(100);
 
@@ -51,7 +57,7 @@ export async function countBehaviorEvents(site: SiteContext) {
       value: count(),
     })
     .from(behaviorEvents)
-    .where(site === "all" ? sql`true` : eq(behaviorEvents.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(behaviorEvents.site, site))
     .groupBy(behaviorEvents.event);
 
   return rows.map((row) => ({
@@ -79,7 +85,7 @@ export async function cleanupOldEvents(maxAgeDays = 90) {
 function toBehaviorEvent(row: typeof behaviorEvents.$inferSelect): BehaviorEventRecord {
   return {
     id: String(row.id),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     userId: row.userId ? String(row.userId) : null,
     event: row.event as BehaviorEventName,
     metadata: row.metadata,

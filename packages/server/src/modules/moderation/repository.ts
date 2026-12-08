@@ -1,9 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
-import type {
-  CreateModerationTaskRequest,
-  ModerationStatus,
-  ModerationTaskRecord,
-  SiteContext,
+import {
+  ALL_WORKSPACES_ID,
+  type CreateModerationTaskRequest,
+  type ModerationStatus,
+  type ModerationTaskRecord,
+  type SiteContext,
 } from "@dianzi/shared";
 import { db } from "../../db/client";
 import { moderationTasks } from "../../db/schema";
@@ -14,7 +15,7 @@ export async function listModerationTasks(site: SiteContext): Promise<Moderation
   const rows = await db
     .select()
     .from(moderationTasks)
-    .where(site === "all" ? sql`true` : eq(moderationTasks.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(moderationTasks.site, site))
     .orderBy(sql`${moderationTasks.createdAt} desc`)
     .limit(100);
 
@@ -27,7 +28,7 @@ export async function getModerationTask(site: SiteContext, id: number): Promise<
   const rows = await db
     .select()
     .from(moderationTasks)
-    .where(and(eq(moderationTasks.id, id), site === "all" ? sql`true` : eq(moderationTasks.site, site)))
+    .where(and(eq(moderationTasks.id, id), site === ALL_WORKSPACES_ID ? sql`true` : eq(moderationTasks.site, site)))
     .limit(1);
 
   return rows[0] ? toRecord(rows[0]) : null;
@@ -77,7 +78,6 @@ export async function createModerationTask(
     .limit(1);
 
   if (existing[0]) {
-    // 已存在 pending 状态的任务，直接返回
     return toRecord(existing[0]);
   }
 
@@ -113,7 +113,7 @@ export async function updateModerationTaskStatus(
   const [row] = await db
     .update(moderationTasks)
     .set({ status, assigneeId, updatedAt: new Date() })
-    .where(and(eq(moderationTasks.id, id), site === "all" ? sql`true` : eq(moderationTasks.site, site)))
+    .where(and(eq(moderationTasks.id, id), site === ALL_WORKSPACES_ID ? sql`true` : eq(moderationTasks.site, site)))
     .returning();
 
   if (!row) return null;
@@ -124,7 +124,7 @@ export async function updateModerationTaskStatus(
 function toRecord(row: typeof moderationTasks.$inferSelect): ModerationTaskRecord {
   return {
     id: String(row.id),
-    site: toSiteContext(row.site),
+    site: row.site,
     type: toTaskType(row.type),
     status: toStatus(row.status),
     targetType: row.targetType,
@@ -139,11 +139,6 @@ function toRecord(row: typeof moderationTasks.$inferSelect): ModerationTaskRecor
   };
 }
 
-function toSiteContext(value: string): SiteContext {
-  if (value === "com" || value === "all") return value;
-  return "cn";
-}
-
 function toStatus(value: string): ModerationStatus {
   if (value === "in_review" || value === "resolved" || value === "dismissed" || value === "escalated") return value;
   return "pending";
@@ -154,7 +149,9 @@ function toTaskType(value: string): ModerationTaskRecord["type"] {
     value === "changed_feedback" ||
     value === "ai_output_review" ||
     value === "application_review" ||
-    value === "space_claim"
+    value === "space_claim" ||
+    value === "member_verification" ||
+    value === "content_review"
   ) {
     return value;
   }

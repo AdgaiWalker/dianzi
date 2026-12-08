@@ -64,10 +64,10 @@ function generateIdeaDataset(
     ideas.push({
       id: i,
       userId: (i % 50) + 1,
-      rawInput: `关于校园与工作场景的早期想法 #${i}：希望通过轻量化工具减少重复操作`,
+      rawInput: `关于日常协作与效率流程的早期想法 #${i}：希望通过轻量化工具减少重复操作`,
       title: `点子标题 #${i}`,
       summary: `一句话摘要 #${i}`,
-      sourceType: i % 2 === 0 ? "work_efficiency" : "life_observation",
+      sourceType: i % 2 === 0 ? "workflow_efficiency" : "observation",
       visibility: "public",
       status: "waiting_response",
       allowCollaboration: true,
@@ -90,7 +90,7 @@ function generateIdeaDataset(
       oneSentence: `一句话摘要 #${i}`,
       sourceScene: "日常工作观察",
       problem: "重复劳动成本高",
-      targetUsers: "知识工作者与学生",
+      targetUsers: "知识工作者与协作团队",
       possibleSolutions: ["轻量原型", "自动化脚本"],
       validationSteps: ["广场反馈", "1v1 访谈"],
       risks: ["需求频次不足"],
@@ -443,7 +443,7 @@ async function main() {
   // ── Benchmark 4: checkSensitiveWords (50,000 calls) ──
   const sensitiveSamples = [
     "我想做一个帮公司整理旧发票并自动分类归档的 AI 助理工具",
-    "校园图书馆座位实时热度监测与自习室组队小程序想法",
+    "共享自习空间座位实时热度监测与组队协作小程序想法",
     "这是一个非常普通的产品原型验证讨论，包含多段文字和英文 AI Workflow 与 TypeScript 架构说明",
     "我想做一个买卖枪支交易网",
   ];

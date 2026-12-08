@@ -1,28 +1,30 @@
-import type { SiteContext } from './site';
+import type { SiteContext, WorkspaceId } from './site';
 
-export type BehaviorEventName =
-  | 'campus_search'
-  | 'campus_search_no_result'
-  | 'campus_ai_fallback'
-  | 'campus_feedback_helpful'
-  | 'campus_feedback_changed'
-  | 'campus_post_created'
-  | 'campus_reply_created'
-  | 'campus_space_visit'
-  | 'campus_article_read'
-  | 'campus_favorite'
-  | 'compass_search'
-  | 'compass_solution_generate'
-  | 'compass_solution_save'
-  | 'compass_solution_export'
-  | 'compass_solution_feedback'
-  | 'compass_tool_click'
-  | 'compass_favorite'
-  | 'campus_to_compass_click';
+export const BEHAVIOR_EVENT_NAMES = [
+  'search',
+  'search_no_result',
+  'ai_fallback',
+  'feedback_helpful',
+  'feedback_changed',
+  'post_created',
+  'reply_created',
+  'space_visit',
+  'entry_read',
+  'favorite',
+  'idea_created',
+  'idea_structured',
+  'plan_generate',
+  'plan_save',
+  'plan_export',
+  'plan_feedback',
+  'directory_item_click',
+] as const;
+
+export type BehaviorEventName = (typeof BEHAVIOR_EVENT_NAMES)[number];
 
 export interface BehaviorEventRecord {
   id: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   userId: string | null;
   event: BehaviorEventName;
   metadata: Record<string, unknown>;
@@ -30,7 +32,7 @@ export interface BehaviorEventRecord {
 }
 
 export interface CreateBehaviorEventRequest {
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
   event: BehaviorEventName;
   metadata?: Record<string, unknown>;
 }

@@ -1,19 +1,24 @@
-import { SEED_ARTICLES, SEED_TOPICS } from "@dianzi/shared";
+import {
+  DEFAULT_DIRECTORY_ITEMS,
+  DEFAULT_ENTRIES,
+  DEFAULT_FRAMEWORK_CONFIG,
+  DEFAULT_SPACES,
+  DEFAULT_WORKSPACE_ID,
+} from "@dianzi/shared";
 import { config } from "dotenv";
 import { sql } from "drizzle-orm";
 import { hashPassword } from "../lib/auth";
 import {
   articles,
-  cities,
   contentRecords,
+  ideas,
+  ideaStructures,
   knowledgeBases,
   legalDocuments,
   posts,
   siteConfigs,
-  trustEvents,
   users,
-  ideas,
-  ideaStructures,
+  workspaces,
 } from "../db/schema";
 import { db, pool } from "../db/client";
 import { refreshSearchDocumentsInDb } from "../data/postgres";
@@ -21,142 +26,7 @@ import { backfillAccountsForExistingUsers } from "../modules/identity/repository
 
 config();
 
-const topicIndex = new Map(SEED_TOPICS.map((topic, index) => [topic.id, index + 1]));
-
-const COMPASS_CONTENT_SEED = [
-  {
-    contentType: "tool",
-    slug: "cursor",
-    title: "Cursor",
-    summary: "AI 优先的代码编辑器。",
-    body: "Cursor 适合把代码理解、重构、测试补齐和日常开发串成一个连续工作流。建议先用它读懂项目结构，再让 AI 针对小范围文件提出修改。",
-    domain: "dev",
-    metadata: {
-      tags: ["IDE", "编程", "代码理解"],
-      rating: 4.9,
-      usageCount: "12.5k",
-      imageUrl: "https://picsum.photos/400/300?random=41",
-      url: "https://cursor.sh",
-      verification: "official",
-      screenshots: ["https://picsum.photos/900/520?random=141", "https://picsum.photos/900/520?random=142"],
-    },
-  },
-  {
-    contentType: "tool",
-    slug: "midjourney",
-    title: "Midjourney",
-    summary: "高质量图像生成 AI。",
-    body: "Midjourney 适合视觉概念、角色设定和风格探索。正式工作流里建议配合参考图和人工筛选，避免把 AI 结果直接当成终稿。",
-    domain: "creative",
-    metadata: {
-      tags: ["图像生成", "视觉设计", "创意"],
-      rating: 4.8,
-      usageCount: "8.2m",
-      imageUrl: "https://picsum.photos/400/300?random=42",
-      url: "https://midjourney.com",
-      verification: "verified",
-      screenshots: ["https://picsum.photos/900/520?random=143", "https://picsum.photos/900/520?random=144"],
-    },
-  },
-  {
-    contentType: "tool",
-    slug: "gamma",
-    title: "Gamma",
-    summary: "快速生成演示文稿和叙事页面。",
-    body: "Gamma 适合把大纲快速变成可讲述的演示材料。更适合草稿和结构搭建，关键数据和表述仍需要人工校对。",
-    domain: "work",
-    metadata: {
-      tags: ["PPT", "办公", "表达"],
-      rating: 4.7,
-      usageCount: "2.1m",
-      imageUrl: "https://picsum.photos/400/300?random=43",
-      url: "https://gamma.app",
-      verification: "community",
-      screenshots: ["https://picsum.photos/900/520?random=145"],
-    },
-  },
-  {
-    contentType: "topic",
-    slug: "ai-coding-workflow",
-    title: "AI 编程工作流",
-    summary: "从需求拆解、代码生成、测试补齐到重构复盘。",
-    body: "这个专题关注如何把 AI 编程工具放进真实工程流程，而不是只做一次性代码生成。",
-    domain: "dev",
-    metadata: {
-      coverUrl: "https://picsum.photos/400/300?random=44",
-      articleCount: 2,
-      rating: 4.8,
-      verification: "verified",
-    },
-  },
-  {
-    contentType: "topic",
-    slug: "short-video-ai",
-    title: "短视频 AI 生产线",
-    summary: "选题、脚本、分镜、素材和剪辑的协作流程。",
-    body: "这个专题帮助创作者建立可复用的短视频生产线，重点是流程稳定性和质量校验。",
-    domain: "creative",
-    metadata: {
-      coverUrl: "https://picsum.photos/400/300?random=45",
-      articleCount: 2,
-      rating: 4.7,
-      verification: "community",
-    },
-  },
-  {
-    contentType: "article",
-    slug: "cursor-refactor-guide",
-    title: "如何用 Cursor 重构遗留代码",
-    summary: "把 AI 当作结对工程师，而不是自动改代码机器。",
-    body: "# 如何用 Cursor 重构遗留代码\n\n先让 Cursor 总结模块职责，再选择小范围函数做重构。每次修改后运行测试，并要求 AI 解释行为是否改变。\n\n## 建议步骤\n\n1. 让 AI 阅读目录和关键文件。\n2. 锁定一个函数或组件。\n3. 先补测试，再做重构。\n4. 运行类型检查和测试。",
-    domain: "dev",
-    metadata: {
-      topicId: "ai-coding-workflow",
-      author: "盘根编辑",
-      authorLevel: "certified",
-      readTime: "10 分钟",
-      relatedToolId: "cursor",
-      imageUrl: "https://picsum.photos/800/400?random=46",
-      isFeatured: true,
-      views: 1200,
-      likes: 340,
-      comments: 25,
-      verification: "official",
-    },
-  },
-  {
-    contentType: "article",
-    slug: "gamma-year-end-report",
-    title: "用 Gamma 做年终总结演示",
-    summary: "先写清楚受众和结论，再让 AI 帮你搭结构。",
-    body: "# 用 Gamma 做年终总结演示\n\n不要直接把零散素材丢给 AI。先列出目标受众、三条结论和关键数据，再让 Gamma 生成初稿。\n\n## 校验清单\n\n- 数据来源是否清楚\n- 每页是否只有一个重点\n- 结尾是否有下一步行动",
-    domain: "work",
-    metadata: {
-      author: "职场效率君",
-      authorLevel: "certified",
-      readTime: "8 分钟",
-      relatedToolId: "gamma",
-      imageUrl: "https://picsum.photos/800/400?random=47",
-      isFeatured: false,
-      views: 800,
-      likes: 45,
-      comments: 8,
-      verification: "verified",
-    },
-  },
-  {
-    contentType: "news",
-    slug: "ai-agent-workflow-2026",
-    title: "AI Agent 工作流进入工程落地阶段",
-    summary: "越来越多团队开始把 Agent 放进测试、文档和代码审查流程。",
-    body: "AI Agent 的价值正在从演示转向真实工作流，关键在于权限边界、可观测性和人工确认。",
-    domain: "dev",
-    metadata: {
-      source: "盘根观察",
-      url: "https://xyzidea.com/news/ai-agent-workflow-2026",
-    },
-  },
-] as const;
+const spaceIndex = new Map(DEFAULT_SPACES.map((space, index) => [space.id, index + 1]));
 
 async function seed() {
   if (!db) {
@@ -164,8 +34,8 @@ async function seed() {
       JSON.stringify({
         skipped: true,
         reason: "DATABASE_URL is not set",
-        spaces: SEED_TOPICS.length,
-        articles: SEED_ARTICLES.length,
+        spaces: DEFAULT_SPACES.length,
+        entries: DEFAULT_ENTRIES.length,
       }),
     );
     return;
@@ -173,6 +43,11 @@ async function seed() {
 
   await db.execute(sql`
     truncate table
+      idea_edges,
+      idea_responses,
+      idea_reactions,
+      idea_structures,
+      ideas,
       reports,
       moderation_tasks,
       audit_logs,
@@ -181,8 +56,21 @@ async function seed() {
       legal_documents,
       site_configs,
       search_documents,
+      content_comments,
+      content_likes,
       content_versions,
       content_records,
+      directory_favorites,
+      solution_exports,
+      solution_feedbacks,
+      solutions,
+      behavior_events,
+      ai_call_logs,
+      quota_ledger,
+      quotas,
+      payment_orders,
+      application_requests,
+      invite_codes,
       search_logs,
       notifications,
       favorites,
@@ -194,26 +82,37 @@ async function seed() {
       articles,
       knowledge_bases,
       trust_events,
-      users,
+      member_profiles,
       level_change_logs,
-      campus_profiles,
-      compass_profiles,
       credentials,
+      users,
       accounts,
-      cities
+      workspaces
     restart identity cascade
   `);
 
   await db
-    .insert(cities)
-    .values({ id: 1, code: "heihe", name: "黑河学院", isActive: true })
+    .insert(workspaces)
+    .values({ id: 1, code: DEFAULT_WORKSPACE_ID, name: "默认空间", isActive: true })
     .onConflictDoNothing();
 
   await db
     .insert(siteConfigs)
     .values([
-      { site: "cn", key: "display", value: { name: "盘根校园", domain: "xyzidea.cn" } },
-      { site: "com", key: "display", value: { name: "盘根 AI 指南针", domain: "xyzidea.com" } },
+      {
+        site: DEFAULT_WORKSPACE_ID,
+        key: "framework_config",
+        value: DEFAULT_FRAMEWORK_CONFIG as unknown as Record<string, unknown>,
+      },
+      {
+        site: DEFAULT_WORKSPACE_ID,
+        key: "display",
+        value: {
+          name: DEFAULT_FRAMEWORK_CONFIG.brand.name,
+          shortName: DEFAULT_FRAMEWORK_CONFIG.brand.shortName,
+          tagline: DEFAULT_FRAMEWORK_CONFIG.brand.tagline,
+        },
+      },
     ])
     .onConflictDoUpdate({
       target: [siteConfigs.site, siteConfigs.key],
@@ -227,32 +126,18 @@ async function seed() {
     .insert(legalDocuments)
     .values([
       {
-        site: "cn",
+        site: DEFAULT_WORKSPACE_ID,
         type: "terms",
-        version: "2026-04-24",
-        title: "盘根校园用户协议",
-        content: "使用盘根校园即表示你同意遵守校园内容共建规则，真实提交反馈，不发布违法、侵权或骚扰内容。",
+        version: "2026-05-01",
+        title: "用户服务协议",
+        content: "使用本框架实例即表示你同意遵守内容共建规范，真实提交反馈，不发布违法、侵权或骚扰信息。",
       },
       {
-        site: "cn",
+        site: DEFAULT_WORKSPACE_ID,
         type: "privacy",
-        version: "2026-04-24",
-        title: "盘根校园隐私政策",
-        content: "盘根校园仅收集账号、内容互动和必要安全数据，用于提供校园信息服务、审核和安全保护。",
-      },
-      {
-        site: "com",
-        type: "terms",
-        version: "2026-04-24",
-        title: "盘根 AI 指南针用户协议",
-        content: "使用盘根 AI 指南针即表示你同意按工具评测、方案生成和内容共建规则使用服务。",
-      },
-      {
-        site: "com",
-        type: "privacy",
-        version: "2026-04-24",
-        title: "盘根 AI 指南针隐私政策",
-        content: "盘根 AI 指南针仅收集账号、方案、收藏、额度和必要安全数据，用于提供服务和合规处理。",
+        version: "2026-05-01",
+        title: "隐私保护政策",
+        content: "本实例仅收集账号、内容互动与必要安全日志，用于提供知识协作、审核治理与账号安全保护。",
       },
     ])
     .onConflictDoUpdate({
@@ -269,52 +154,41 @@ async function seed() {
     .values([
       {
         id: 1,
-        username: "zhang",
-        email: "zhang@example.com",
-        site: "cn",
+        username: "member",
+        email: "member@example.com",
+        site: DEFAULT_WORKSPACE_ID,
         role: "user",
         emailVerified: true,
-        nickname: "张同学",
+        nickname: "框架成员",
         passwordHash: hashPassword("password"),
-        school: "黑河学院",
-        cityId: 1,
+        organization: "默认组织",
+        workspaceId: 1,
         trustLevel: "user",
       },
       {
         id: 2,
         username: "editor",
         email: "editor@example.com",
-        site: "cn",
+        site: DEFAULT_WORKSPACE_ID,
         role: "editor",
         emailVerified: true,
-        nickname: "盘根编辑",
+        nickname: "内容编辑",
         passwordHash: hashPassword("password"),
-        school: "黑河学院",
-        cityId: 1,
+        organization: "默认组织",
+        workspaceId: 1,
         trustLevel: "author",
       },
       {
         id: 3,
         username: "admin",
         email: "admin@example.com",
-        site: "cn",
+        site: DEFAULT_WORKSPACE_ID,
         role: "admin",
         emailVerified: true,
-        nickname: "盘根管理员",
+        nickname: "系统管理员",
         passwordHash: hashPassword("password"),
-        school: "黑河学院",
-        cityId: 1,
-        trustLevel: "admin",
-      },
-      {
-        id: 4,
-        username: "compass",
-        email: "compass@example.com",
-        site: "com",
-        role: "admin",
-        emailVerified: true,
-        nickname: "盘根指南针管理员",
-        passwordHash: hashPassword("password"),
+        organization: "默认组织",
+        workspaceId: 1,
         trustLevel: "admin",
       },
     ])
@@ -327,34 +201,31 @@ async function seed() {
         role: sql`excluded.role`,
         emailVerified: sql`excluded.email_verified`,
         passwordHash: sql`excluded.password_hash`,
-        school: sql`excluded.school`,
-        cityId: sql`excluded.city_id`,
+        organization: sql`excluded.organization`,
+        workspaceId: sql`excluded.workspace_id`,
         trustLevel: sql`excluded.trust_level`,
         postCount: 0,
         articleCount: 0,
       },
     });
 
-  await db.execute(sql`delete from trust_events where user_id in (1, 2)`);
-  await db.execute(sql`update users set trust_level = 'user', post_count = 0, article_count = 0 where username = 'zhang'`);
-  await db.execute(sql`update users set trust_level = 'author', post_count = 0, article_count = 0 where username = 'editor'`);
   await backfillAccountsForExistingUsers();
 
   await db
     .insert(contentRecords)
     .values(
-      COMPASS_CONTENT_SEED.map((item) => ({
-        site: "com",
+      DEFAULT_DIRECTORY_ITEMS.map((item) => ({
+        site: DEFAULT_WORKSPACE_ID,
         contentType: item.contentType,
         slug: item.slug,
         title: item.title,
         summary: item.summary,
         body: item.body,
-        domain: item.domain,
+        category: item.category,
         metadata: item.metadata,
         status: "published",
-        ownerId: 4,
-        publishedAt: new Date("2026-04-25T00:00:00.000Z"),
+        ownerId: 3,
+        publishedAt: new Date("2026-05-01T00:00:00.000Z"),
       })),
     )
     .onConflictDoUpdate({
@@ -363,7 +234,7 @@ async function seed() {
         title: sql`excluded.title`,
         summary: sql`excluded.summary`,
         body: sql`excluded.body`,
-        domain: sql`excluded.domain`,
+        category: sql`excluded.category`,
         metadata: sql`excluded.metadata`,
         status: sql`excluded.status`,
         ownerId: sql`excluded.owner_id`,
@@ -375,17 +246,17 @@ async function seed() {
   await db
     .insert(knowledgeBases)
     .values(
-      SEED_TOPICS.map((topic, index) => ({
+      DEFAULT_SPACES.map((space, index) => ({
         id: index + 1,
-        slug: topic.id.replace(/^topic-/, ""),
-        title: topic.title,
-        description: topic.description,
+        slug: space.slug,
+        title: space.title,
+        description: space.description,
         ownerId: 2,
-        category: topic.category,
-        cover: topic.coverImage,
+        category: space.category,
+        cover: space.coverImage,
         isClaimed: true,
         claimedBy: 2,
-        articleCount: topic.articleIds.length,
+        articleCount: space.entryIds.length,
         favoriteCount: 0,
       })),
     )
@@ -394,53 +265,50 @@ async function seed() {
   await db
     .insert(articles)
     .values(
-      SEED_ARTICLES.map((article, index) => ({
+      DEFAULT_ENTRIES.map((entry, index) => ({
         id: index + 1,
-        kbId: topicIndex.get(article.topicId ?? "") ?? 1,
-        title: article.title,
-        slug: article.id,
-        content: article.content,
-        cover: article.coverImage,
+        kbId: spaceIndex.get(entry.spaceId ?? "") ?? 1,
+        title: entry.title,
+        slug: entry.id,
+        content: entry.content,
+        cover: entry.coverImage,
         authorId: 2,
         status: "published" as const,
-        confirmedAt: new Date(article.updatedAt ?? article.publishedAt ?? Date.now()),
-        helpfulCount: article.likes,
+        confirmedAt: new Date(entry.updatedAt ?? entry.publishedAt ?? Date.now()),
+        helpfulCount: entry.likes,
         changedCount: 0,
-        readCount: article.views,
-        favoriteCount: article.likes,
+        readCount: entry.views,
+        favoriteCount: entry.likes,
         sortOrder: index,
       })),
     )
     .onConflictDoNothing();
 
-  const childArticleSlug = "campus-a1-price-child";
   await db.execute(sql`select setval('articles_id_seq', coalesce((select max(id) from articles), 1), true)`);
-  const childArticle = await db.execute(sql`select id from articles where slug = ${childArticleSlug} limit 1`);
-  if (childArticle.rows.length === 0) {
-    await db.insert(articles).values({
-      kbId: topicIndex.get("topic-food") ?? 1,
-      parentId: 1,
-      title: "二食堂麻辣烫价格补充",
-      slug: childArticleSlug,
-      content: "# 二食堂麻辣烫价格补充\n\n## 当前价格区间\n\n- 素菜为主：一般在 12-15 元\n- 加牛肉丸、培根等荤菜：通常会到 16-20 元\n- 晚高峰排队时间更长，建议提前 10-15 分钟去\n\n## 点单建议\n\n第一次吃可以先选基础套餐，再按口味补荤菜，避免一上来夹太多导致超预算。",
-      authorId: 2,
-      status: "published" as const,
-      helpfulCount: 0,
-      changedCount: 0,
-      readCount: 0,
-      favoriteCount: 0,
-      sortOrder: SEED_ARTICLES.length + 1,
-    });
-  }
+
+  await db.insert(articles).values({
+    kbId: 1,
+    parentId: 1,
+    title: "配置热更新补充说明",
+    slug: "entry-config-hot-reload",
+    content: "# 配置热更新补充说明\n\n管理员通过控制台更新 FrameworkConfig 后，接口会立即返回规范化后的新配置并记录审计日志。",
+    authorId: 2,
+    status: "published" as const,
+    helpfulCount: 3,
+    changedCount: 0,
+    readCount: 24,
+    favoriteCount: 2,
+    sortOrder: DEFAULT_ENTRIES.length + 1,
+  });
 
   await db
     .insert(posts)
     .values([
       {
         id: 1,
-        kbId: topicIndex.get("topic-food") ?? 1,
-        content: "三食堂今天新开了烤冷面窗口，比外面路边摊好吃，8块钱一大份。",
-        tags: ["share"],
+        kbId: spaceIndex.get("space-discussions") ?? 3,
+        content: "欢迎来到默认工作区！你可以在这里发起讨论、补充知识条目，或前往点子池提交新提案。",
+        tags: ["note"],
         authorId: 2,
         replyCount: 0,
         solved: false,
@@ -449,10 +317,10 @@ async function seed() {
       },
       {
         id: 2,
-        kbId: topicIndex.get("topic-secondhand") ?? 1,
-        content: "出一台二手电风扇，北苑同学可以直接来拿。",
-        tags: ["secondhand"],
-        authorId: 2,
+        kbId: spaceIndex.get("space-proposals") ?? 4,
+        content: "建议为多工作区配置增加导入导出 JSON 模板的能力，方便快速复用配置。",
+        tags: ["proposal"],
+        authorId: 1,
         replyCount: 0,
         solved: false,
         readCount: 0,
@@ -461,53 +329,52 @@ async function seed() {
     ])
     .onConflictDoNothing();
 
-  // Seed ideas and idea_structures for Dianzi co-creation tabletop and boards
   await db
     .insert(ideas)
     .values([
       {
         id: 101,
         userId: 2,
-        rawInput: "想要一个聚合宿舍楼大学生的拼单小助手，顺便跑腿送外卖",
-        title: "AI 跑腿拼单小助手",
-        summary: "宿舍楼大学生的轻量级配送拼单路由工具",
-        sourceType: "life_observation",
+        rawInput: "希望有一个自动巡检过期知识条目并生成变更核对清单的轻量工具",
+        title: "知识条目过期巡检助手",
+        summary: "自动发现长期未确认的知识条目并生成人工复核清单",
+        sourceType: "workflow_efficiency",
         visibility: "public",
         status: "thinking",
-        gravityScore: 84,
+        gravityScore: 42,
       },
       {
         id: 102,
         userId: 2,
-        rawInput: "独立开发者国内上线合规与开源许可筛查面板，防下架",
-        title: "开发者合规审查器",
-        summary: "基于法律条文与大模型的合规筛查助手",
-        sourceType: "work_efficiency",
+        rawInput: "做一个面向开源与独立项目的合规与开源协议自检面板，上线前快速排查遗漏",
+        title: "项目合规自检面板",
+        summary: "围绕协议条款与数据导出注销流程的上线前检查工具",
+        sourceType: "tooling",
         visibility: "public",
-        status: "validating",
-        gravityScore: 102,
+        status: "waiting_response",
+        gravityScore: 68,
       },
       {
         id: 103,
-        userId: 2,
-        rawInput: "根据环境气象自适应改变背景配色和疗愈音乐的创意主页",
-        title: "自适应天气情绪背景网",
-        summary: "自适应地理与气候变化的沉浸式情绪空间",
-        sourceType: "random_spark",
+        userId: 1,
+        rawInput: "支持把不同工作区的 FrameworkConfig 做可视化差异对比并一键回滚",
+        title: "配置差异对比与回滚器",
+        summary: "直观比较工作区配置版本差异并支持安全回滚",
+        sourceType: "pain_point",
         visibility: "public",
-        status: "building",
-        gravityScore: 56,
+        status: "collaborating",
+        gravityScore: 36,
       },
       {
         id: 104,
-        userId: 2,
-        rawInput: "点外带咖啡时顺便帮同层同事带一杯，拿能量币换取下次顺带的积分",
-        title: "共享咖啡随手顺路带",
-        summary: "办公写字楼熟人间的咖啡互助顺带机制",
-        sourceType: "life_observation",
+        userId: 1,
+        rawInput: "把长讨论串自动归纳成决策记录和待办清单，方便异步协作团队同步结论",
+        title: "异步讨论结论沉淀器",
+        summary: "将多轮讨论快速提炼为结构化决策与行动项",
+        sourceType: "observation",
         visibility: "public",
-        status: "verified",
-        gravityScore: 72,
+        status: "thinking",
+        gravityScore: 51,
       },
     ])
     .onConflictDoNothing();
@@ -518,41 +385,39 @@ async function seed() {
       {
         id: 101,
         ideaId: 101,
-        structuredTitle: "AI 跑腿拼单小助手",
-        oneSentence: "宿舍楼大学生的轻量级配送拼单路由工具",
-        sourceScene: "宿舍外卖小哥不能进楼，取外卖费时间且零散",
-        problem: "寝室外卖高频拿取耗时，拼单配送困难",
-        targetUsers: "在校宿舍寄宿生与兼职跑腿学生",
-        possibleSolutions: ["微信小程序聚合", "寝室拼单最优路由算法"],
-        validationSteps: ["在单栋宿舍群里发起手动拼单测试", "统计用户等待时间减少幅度"],
-        risks: ["外卖配送时效难以把控", "跑腿佣金结算的信任成本"],
-        tags: ["校园", "配送拼单", "效率工具"],
+        structuredTitle: "知识条目过期巡检助手",
+        oneSentence: "自动发现长期未确认的知识条目并生成人工复核清单",
+        sourceScene: "知识库维护过程中部分条目长期未更新导致信息失准",
+        problem: "人工逐条检查过期内容成本高，难以及时触发更新",
+        targetUsers: "知识库维护者与团队内容编辑",
+        possibleSolutions: ["定期扫描未确认条目并推送提醒", "汇总高浏览过期条目优先复核"],
+        validationSteps: ["在默认工作区跑通 180 天过期扫描", "收集维护者对提醒频率的反馈"],
+        risks: ["提醒过于频繁导致通知疲劳", "需要区分常青内容与时效内容"],
+        tags: ["知识管理", "自动化", "效率工具"],
       },
       {
         id: 102,
         ideaId: 102,
-        structuredTitle: "开发者合规审查器",
-        oneSentence: "基于法律条文与大模型的合规筛查助手",
-        sourceScene: "独立项目在国内上架时，因隐私或经营合规条款不明遭遇下架",
-        problem: "上线条款冗余复杂，合规核查门槛高",
-        targetUsers: "独立开发者与微型创业团队",
-        possibleSolutions: ["多维度政策法规数据库对比", "隐私政策大模型合规检测评分"],
-        validationSteps: ["分析 10 款常见 App 隐私合规并给出修正建议", "邀请法律与开发同行反馈"],
-        risks: ["法规库更新滞后", "AI 判定不具备正式法律效力"],
-        tags: ["独立开发", "合规辅助", "出海工具"],
+        structuredTitle: "项目合规自检面板",
+        oneSentence: "围绕协议条款与数据导出注销流程的上线前检查工具",
+        sourceScene: "新实例上线前需要核对隐私协议、同意记录与数据删除能力",
+        problem: "合规检查项分散，容易在发布前遗漏关键链路",
+        targetUsers: "框架部署者与独立项目维护团队",
+        possibleSolutions: ["内置可配置检查清单", "自动校验接口可用性与审计留痕"],
+        validationSteps: ["在 3 个测试工作区执行发布前演练", "邀请开发者补充常见检查项"],
+        risks: ["不同地区法规差异需要人工复核", "不能替代正式法律意见"],
+        tags: ["合规辅助", "效率工具", "开源协作"],
       },
     ])
     .onConflictDoNothing();
 
   await db.execute(sql`select setval('ideas_id_seq', coalesce((select max(id) from ideas), 1), true)`);
   await db.execute(sql`select setval('idea_structures_id_seq', coalesce((select max(id) from idea_structures), 1), true)`);
-
-  await db.execute(sql`select setval('cities_id_seq', coalesce((select max(id) from cities), 1), true)`);
+  await db.execute(sql`select setval('workspaces_id_seq', coalesce((select max(id) from workspaces), 1), true)`);
   await db.execute(sql`select setval('users_id_seq', coalesce((select max(id) from users), 1), true)`);
   await db.execute(sql`select setval('accounts_id_seq', coalesce((select max(id) from accounts), 1), true)`);
   await db.execute(sql`select setval('credentials_id_seq', coalesce((select max(id) from credentials), 1), true)`);
-  await db.execute(sql`select setval('campus_profiles_id_seq', coalesce((select max(id) from campus_profiles), 1), true)`);
-  await db.execute(sql`select setval('compass_profiles_id_seq', coalesce((select max(id) from compass_profiles), 1), true)`);
+  await db.execute(sql`select setval('member_profiles_id_seq', coalesce((select max(id) from member_profiles), 1), true)`);
   await db.execute(sql`select setval('level_change_logs_id_seq', coalesce((select max(id) from level_change_logs), 1), true)`);
   await db.execute(sql`select setval('legal_documents_id_seq', coalesce((select max(id) from legal_documents), 1), true)`);
   await db.execute(sql`select setval('content_records_id_seq', coalesce((select max(id) from content_records), 1), true)`);
@@ -561,15 +426,18 @@ async function seed() {
   await db.execute(sql`select setval('posts_id_seq', coalesce((select max(id) from posts), 1), true)`);
   await db.execute(sql`select setval('search_documents_id_seq', coalesce((select max(id) from search_documents), 1), true)`);
 
-  const searchDocuments = await refreshSearchDocumentsInDb();
+  const searchDocuments = await refreshSearchDocumentsInDb(DEFAULT_WORKSPACE_ID);
 
   console.log(
     JSON.stringify({
       skipped: false,
       reset: true,
-      spaces: SEED_TOPICS.length,
-      articles: SEED_ARTICLES.length,
+      workspace: DEFAULT_WORKSPACE_ID,
+      spaces: DEFAULT_SPACES.length,
+      entries: DEFAULT_ENTRIES.length + 1,
+      directoryItems: DEFAULT_DIRECTORY_ITEMS.length,
       posts: 2,
+      ideas: 4,
       searchDocuments,
     }),
   );

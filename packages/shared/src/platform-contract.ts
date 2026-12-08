@@ -1,26 +1,19 @@
-export type CapabilitySite = 'campus' | 'compass';
+import type { WorkspaceId } from './site';
 
-export interface CampusCapabilityResponse {
-  site: 'campus';
+export interface WorkspaceCapabilityResponse {
+  workspace: WorkspaceId;
   canPost: boolean;
-  canWriteArticle: boolean;
+  canWriteEntry: boolean;
   canCreateSpace: boolean;
-  canUseAiSearch: boolean;
-  aiSearchRemaining: number;
-  lockedReason: string | null;
-}
-
-export interface CompassCapabilityResponse {
-  site: 'compass';
-  canGenerateSolution: boolean;
-  canSaveSolution: boolean;
-  canExportSolution: boolean;
+  canUseAi: boolean;
+  canSavePlan: boolean;
+  canExportPlan: boolean;
   canSubmitContent: boolean;
-  solutionRemaining: number;
+  aiCreditsRemaining: number;
   lockedReason: string | null;
 }
 
-export type CapabilityResponse = CampusCapabilityResponse | CompassCapabilityResponse;
+export type CapabilityResponse = WorkspaceCapabilityResponse;
 
 export interface PlatformCapabilityItem {
   key: string;
@@ -30,6 +23,6 @@ export interface PlatformCapabilityItem {
 }
 
 export interface PlatformCapabilityListResponse {
-  site: CapabilitySite;
+  workspace: WorkspaceId;
   items: PlatformCapabilityItem[];
 }

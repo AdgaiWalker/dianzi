@@ -1,11 +1,13 @@
 import {
-  getCategoryBySlug,
+  DEFAULT_WORKSPACE_ID,
+  getSpaceCategoryBySlug,
+  normalizeWorkspaceId,
   paginateItems,
-  type ArticleDetail,
-  type ArticleSummary,
   type ChangeFeedback,
+  type EntryDetail,
+  type EntrySummary,
   type FavoriteRecord,
-  type FrontlifeFeedItem,
+  type FeedItem,
   type NotificationRecord,
   type PostRecord,
   type PostReplyRecord,
@@ -13,14 +15,15 @@ import {
   type SearchLogRecord,
   type SearchResponse,
   type SpaceSummary,
+  type WorkspaceId,
 } from "@dianzi/shared";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getHigherTrustLevel, getTrustLevelFromScore } from "../lib/permissions";
 import { db } from "../db/client";
 import { ensureSearchLogsSiteColumn } from "../db/schema-guards";
 import {
-  activities,
   accounts,
+  activities,
   articles,
   favorites,
   feedbacks,
@@ -46,7 +49,7 @@ export async function listSpacesFromDb() {
       title: knowledgeBases.title,
       description: knowledgeBases.description,
       category: knowledgeBases.category,
-      articleCount: knowledgeBases.articleCount,
+      entryCount: knowledgeBases.articleCount,
       favoriteCount: knowledgeBases.favoriteCount,
       recentActiveAt: knowledgeBases.updatedAt,
       maintainerId: users.id,
@@ -84,7 +87,7 @@ export async function getSpaceDetailFromDb(spaceSlug: string) {
       title: knowledgeBases.title,
       description: knowledgeBases.description,
       category: knowledgeBases.category,
-      articleCount: knowledgeBases.articleCount,
+      entryCount: knowledgeBases.articleCount,
       favoriteCount: knowledgeBases.favoriteCount,
       recentActiveAt: knowledgeBases.updatedAt,
       maintainerId: users.id,
@@ -111,7 +114,7 @@ export async function getSpaceDetailFromDb(spaceSlug: string) {
   const space = rows[0];
   if (!space) return null;
 
-  const articleRows = await db
+  const entryRows = await db
     .select({
       dbId: articles.id,
       slug: articles.slug,
@@ -130,11 +133,11 @@ export async function getSpaceDetailFromDb(spaceSlug: string) {
     .where(eq(articles.kbId, space.dbId))
     .orderBy(asc(articles.sortOrder), desc(articles.updatedAt));
 
-  const idToSlug = new Map(articleRows.map((row) => [row.dbId, row.slug]));
+  const idToSlug = new Map(entryRows.map((row) => [row.dbId, row.slug]));
 
   return {
     space: mapSpaceRow(space),
-    articles: articleRows.map((row) => ({
+    entries: entryRows.map((row) => ({
       id: row.slug,
       slug: row.slug,
       spaceId: space.id,
@@ -147,11 +150,11 @@ export async function getSpaceDetailFromDb(spaceSlug: string) {
       favoriteCount: row.favoriteCount,
       confirmedAt: toIso(row.confirmedAt),
       updatedAt: toIso(row.updatedAt) ?? new Date().toISOString(),
-    }) satisfies ArticleSummary),
+    }) satisfies EntrySummary),
   };
 }
 
-export async function getArticleDetailFromDb(articleSlug: string) {
+export async function getEntryDetailFromDb(entrySlug: string) {
   if (!db) return null;
 
   const rows = await db
@@ -176,18 +179,17 @@ export async function getArticleDetailFromDb(articleSlug: string) {
     .from(articles)
     .innerJoin(users, eq(articles.authorId, users.id))
     .innerJoin(knowledgeBases, eq(articles.kbId, knowledgeBases.id))
-    .where(eq(articles.slug, articleSlug));
+    .where(eq(articles.slug, entrySlug));
 
-  const articleRow = rows[0];
-  if (!articleRow) return null;
+  const entryRow = rows[0];
+  if (!entryRow) return null;
 
-  // 查询作者累计被确认有帮助数
   const authorStatsRow = await db
     .select({
       helpedCount: sql<number>`coalesce(sum(${articles.helpfulCount}), 0)`,
     })
     .from(articles)
-    .where(eq(articles.authorId, articleRow.authorId));
+    .where(eq(articles.authorId, entryRow.authorId));
 
   const authorHelpedCount = Number(authorStatsRow[0]?.helpedCount ?? 0);
 
@@ -196,10 +198,10 @@ export async function getArticleDetailFromDb(articleSlug: string) {
       slug: articles.slug,
     })
     .from(articles)
-    .where(eq(articles.kbId, articleRow.spaceDbId))
+    .where(eq(articles.kbId, entryRow.spaceDbId))
     .orderBy(asc(articles.sortOrder), desc(articles.updatedAt));
 
-  const index = siblings.findIndex((item) => item.slug === articleSlug);
+  const index = siblings.findIndex((item) => item.slug === entrySlug);
 
   const changeRows = await db
     .select({
@@ -210,51 +212,51 @@ export async function getArticleDetailFromDb(articleSlug: string) {
     .from(feedbacks)
     .where(
       and(
-        eq(feedbacks.targetType, "article"),
-        eq(feedbacks.targetId, articleRow.dbId),
+        eq(feedbacks.targetType, "entry"),
+        eq(feedbacks.targetId, entryRow.dbId),
         eq(feedbacks.type, "changed"),
       ),
     )
     .orderBy(desc(feedbacks.createdAt));
 
   return {
-    article: {
-      id: articleRow.slug,
-      slug: articleRow.slug,
-      spaceId: articleRow.spaceSlug,
+    entry: {
+      id: entryRow.slug,
+      slug: entryRow.slug,
+      spaceId: entryRow.spaceSlug,
       parentId: null,
-      title: articleRow.title,
-      summary: summarizeContent(articleRow.content),
-      content: articleRow.content,
-      helpfulCount: articleRow.helpfulCount,
-      changedCount: articleRow.changedCount,
-      readCount: articleRow.readCount,
-      favoriteCount: articleRow.favoriteCount,
-      confirmedAt: toIso(articleRow.confirmedAt),
-      updatedAt: toIso(articleRow.updatedAt) ?? new Date().toISOString(),
+      title: entryRow.title,
+      summary: summarizeContent(entryRow.content),
+      content: entryRow.content,
+      helpfulCount: entryRow.helpfulCount,
+      changedCount: entryRow.changedCount,
+      readCount: entryRow.readCount,
+      favoriteCount: entryRow.favoriteCount,
+      confirmedAt: toIso(entryRow.confirmedAt),
+      updatedAt: toIso(entryRow.updatedAt) ?? new Date().toISOString(),
       author: {
-        id: String(articleRow.authorId),
-        name: articleRow.authorName,
+        id: String(entryRow.authorId),
+        name: entryRow.authorName,
         helpedCount: authorHelpedCount,
       },
       space: {
-        id: articleRow.spaceSlug,
-        title: articleRow.spaceTitle,
-        iconName: categoryToIcon(articleRow.spaceCategory),
+        id: entryRow.spaceSlug,
+        title: entryRow.spaceTitle,
+        iconName: categoryToIcon(entryRow.spaceCategory),
       },
       changeNotes: changeRows.map((item) => ({
         id: String(item.id),
-        articleId: articleRow.slug,
+        entryId: entryRow.slug,
         note: item.note ?? "",
         createdAt: toIso(item.createdAt) ?? new Date().toISOString(),
       }) satisfies ChangeFeedback),
-    } satisfies ArticleDetail,
-    previousArticleId: index > 0 ? siblings[index - 1].slug : null,
-    nextArticleId: index >= 0 && index < siblings.length - 1 ? siblings[index + 1].slug : null,
+    } satisfies EntryDetail,
+    previousEntryId: index > 0 ? siblings[index - 1].slug : null,
+    nextEntryId: index >= 0 && index < siblings.length - 1 ? siblings[index + 1].slug : null,
   };
 }
 
-export async function createArticleInDb(
+export async function createEntryInDb(
   userId: number,
   input: {
     spaceId: string;
@@ -267,11 +269,11 @@ export async function createArticleInDb(
   const space = await resolveSpaceBySlug(input.spaceId);
   if (!space) return null;
 
-  const slugBase = slugify(input.title) || `article-${Date.now()}`;
+  const slugBase = slugify(input.title) || `entry-${Date.now()}`;
   let slug = slugBase;
   let suffix = 1;
 
-  while (await resolveArticleBySlug(slug)) {
+  while (await resolveEntryBySlug(slug)) {
     suffix += 1;
     slug = `${slugBase}-${suffix}`;
   }
@@ -309,11 +311,11 @@ export async function createArticleInDb(
     })
     .where(eq(knowledgeBases.id, space.dbId));
 
-  await insertActivity("article", created.id, "update", userId);
-  await createNotificationInDb(userId, "feedback", "文章已发布", input.title, "article", created.id);
+  await insertActivity("entry", created.id, "update", userId);
+  await createNotificationInDb(userId, "feedback", "条目已发布", input.title, "entry", created.id);
 
-  const detail = await getArticleDetailFromDb(created.slug);
-  return detail?.article ?? null;
+  const detail = await getEntryDetailFromDb(created.slug);
+  return detail?.entry ?? null;
 }
 
 export async function listPostsBySpaceFromDb(spaceSlug: string) {
@@ -399,7 +401,20 @@ export async function createPostInDb(input: {
 }) {
   if (!db) return null;
 
-  const space = await resolveSpaceBySlug(input.spaceId ?? "freeboard");
+  let space = input.spaceId ? await resolveSpaceBySlug(input.spaceId) : await resolveSpaceBySlug("discussions");
+  if (!space && !input.spaceId) {
+    const firstRows = await db
+      .select({
+        dbId: knowledgeBases.id,
+        slug: knowledgeBases.slug,
+        title: knowledgeBases.title,
+        category: knowledgeBases.category,
+      })
+      .from(knowledgeBases)
+      .orderBy(asc(knowledgeBases.id))
+      .limit(1);
+    space = firstRows[0] ?? null;
+  }
   if (!space) return null;
 
   const [created] = await db
@@ -407,7 +422,7 @@ export async function createPostInDb(input: {
     .values({
       kbId: space.dbId,
       content: input.content,
-      tags: input.tags?.length ? input.tags : ["share"],
+      tags: input.tags?.length ? input.tags : ["note"],
       authorId: input.userId,
       solved: false,
     })
@@ -461,7 +476,7 @@ export async function createReplyInDb(postId: string, content: string, userId: n
 
   await insertActivity("post", numericPostId, "reply", userId);
   if (targetPost.authorId !== userId) {
-    await createNotificationInDb(targetPost.authorId, "reply", "有人回复了帖子", content, "post", numericPostId);
+    await createNotificationInDb(targetPost.authorId, "reply", "有人回复了讨论", content, "post", numericPostId);
   }
 
   return {
@@ -500,17 +515,7 @@ export async function updatePostInDb(postId: string, updates: { title?: string; 
       updatedAt: new Date(),
     })
     .where(eq(posts.id, numericPostId))
-    .returning({
-      id: posts.id,
-      title: posts.title,
-      content: posts.content,
-      tags: posts.tags,
-      solved: posts.solved,
-      favoriteCount: posts.favoriteCount,
-      replyCount: posts.replyCount,
-      createdAt: posts.createdAt,
-      updatedAt: posts.updatedAt,
-    });
+    .returning({ id: posts.id });
 
   if (!updated) return null;
   await insertActivity("post", numericPostId, "update", userId);
@@ -543,15 +548,15 @@ export async function markPostSolvedInDb(postId: string, userId: number) {
   };
 }
 
-export async function markArticleHelpfulInDb(articleSlug: string, userId: number) {
+export async function markEntryHelpfulInDb(entrySlug: string, userId: number) {
   if (!db) return null;
 
-  const article = await resolveArticleBySlug(articleSlug);
-  if (!article) return null;
+  const entry = await resolveEntryBySlug(entrySlug);
+  if (!entry) return null;
 
   await db.insert(feedbacks).values({
-    targetType: "article",
-    targetId: article.id,
+    targetType: "entry",
+    targetId: entry.id,
     userId,
     type: "helpful",
   });
@@ -563,42 +568,42 @@ export async function markArticleHelpfulInDb(articleSlug: string, userId: number
       confirmedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(eq(articles.id, article.id))
+    .where(eq(articles.id, entry.id))
     .returning({
       helpfulCount: articles.helpfulCount,
       confirmedAt: articles.confirmedAt,
     });
 
-  await insertActivity("article", article.id, "helpful", userId);
-  if (article.authorId !== userId) {
-    await createNotificationInDb(article.authorId, "feedback", "内容被确认有帮助", article.slug, "article", article.id);
+  await insertActivity("entry", entry.id, "helpful", userId);
+  if (entry.authorId !== userId) {
+    await createNotificationInDb(entry.authorId, "feedback", "条目被确认有帮助", entry.slug, "entry", entry.id);
   }
-  await recordTrustEvent(article.authorId, "article_helpful", 3, "article", article.id);
+  await recordTrustEvent(entry.authorId, "entry_helpful", 3, "entry", entry.id);
 
   return updated
     ? {
-        articleId: article.slug,
+        entryId: entry.slug,
         helpfulCount: updated.helpfulCount,
         confirmedAt: toIso(updated.confirmedAt),
       }
     : null;
 }
 
-export async function markArticleChangedInDb(articleSlug: string, note: string, userId: number) {
+export async function markEntryChangedInDb(entrySlug: string, note: string, userId: number) {
   if (!db) return null;
 
-  const article = await resolveArticleBySlug(articleSlug);
-  if (!article) return null;
+  const entry = await resolveEntryBySlug(entrySlug);
+  if (!entry) return null;
 
   const [feedback] = await db
     .insert(feedbacks)
     .values({
-    targetType: "article",
-    targetId: article.id,
-    userId,
-    type: "changed",
-    changedNote: note,
-  })
+      targetType: "entry",
+      targetId: entry.id,
+      userId,
+      type: "changed",
+      changedNote: note,
+    })
     .returning({
       id: feedbacks.id,
       createdAt: feedbacks.createdAt,
@@ -610,81 +615,69 @@ export async function markArticleChangedInDb(articleSlug: string, note: string, 
       changedCount: sql`${articles.changedCount} + 1`,
       updatedAt: new Date(),
     })
-    .where(eq(articles.id, article.id))
+    .where(eq(articles.id, entry.id))
     .returning({
       changedCount: articles.changedCount,
     });
 
-  await insertActivity("article", article.id, "changed", userId);
+  await insertActivity("entry", entry.id, "changed", userId);
 
   if (!feedback || !updated) return null;
 
   return {
-    articleId: article.slug,
+    entryId: entry.slug,
     changedCount: updated.changedCount,
     feedback: {
       id: String(feedback.id),
-      articleId: article.slug,
+      entryId: entry.slug,
       note,
       createdAt: toIso(feedback.createdAt) ?? new Date().toISOString(),
     } satisfies ChangeFeedback,
   };
 }
 
-export async function updateArticleInDb(
-  articleSlug: string,
+export async function updateEntryInDb(
+  entrySlug: string,
   updates: { title?: string; content?: string; summary?: string },
   userId: number,
 ) {
   if (!db) return null;
 
-  const article = await resolveArticleBySlug(articleSlug);
-  if (!article) return null;
+  const entry = await resolveEntryBySlug(entrySlug);
+  if (!entry) return null;
 
   const space = await db
     .select({ ownerId: knowledgeBases.ownerId })
     .from(knowledgeBases)
-    .where(eq(knowledgeBases.id, article.kbId))
+    .where(eq(knowledgeBases.id, entry.kbId))
     .limit(1);
 
   const isMaintainer = space[0]?.ownerId === userId;
-  if (article.authorId !== userId && !isMaintainer) return null;
+  if (entry.authorId !== userId && !isMaintainer) return null;
 
   const [updated] = await db
     .update(articles)
     .set({
       ...(updates.title !== undefined && { title: updates.title }),
       ...(updates.content !== undefined && { content: updates.content }),
-      ...(updates.summary !== undefined && { summary: updates.summary }),
       updatedAt: new Date(),
     })
-    .where(eq(articles.id, article.id))
-    .returning({
-      id: articles.id,
-      slug: articles.slug,
-      title: articles.title,
-      content: articles.content,
-      helpfulCount: articles.helpfulCount,
-      changedCount: articles.changedCount,
-      readCount: articles.readCount,
-      favoriteCount: articles.favoriteCount,
-      confirmedAt: articles.confirmedAt,
-      updatedAt: articles.updatedAt,
-    });
+    .where(eq(articles.id, entry.id))
+    .returning({ slug: articles.slug });
 
   if (!updated) return null;
-  await insertActivity("article", article.id, "update", userId);
+  await insertActivity("entry", entry.id, "update", userId);
 
-  const detail = await getArticleDetailFromDb(updated.slug);
-  return detail?.article ?? null;
+  const detail = await getEntryDetailFromDb(updated.slug);
+  return detail?.entry ?? null;
 }
 
-export async function resolveArticleChangedInDb(articleSlug: string, userId: number) {
+export async function resolveEntryChangedInDb(entrySlug: string, userId: number) {
   if (!db) return null;
 
-  const article = await resolveArticleBySlug(articleSlug);
-  if (!article) return null;
-  if (article.authorId !== userId) return null;
+  const entry = await resolveEntryBySlug(entrySlug);
+  if (!entry) return null;
+  if (entry.authorId !== userId) return null;
 
   const [updated] = await db
     .update(articles)
@@ -693,17 +686,13 @@ export async function resolveArticleChangedInDb(articleSlug: string, userId: num
       confirmedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(eq(articles.id, article.id))
-    .returning({
-      id: articles.id,
-      changedCount: articles.changedCount,
-      confirmedAt: articles.confirmedAt,
-    });
+    .where(eq(articles.id, entry.id))
+    .returning({ id: articles.id });
 
-  return updated ? { articleId: articleSlug, resolved: true } : null;
+  return updated ? { entryId: entrySlug, resolved: true } : null;
 }
 
-export async function listNotificationsFromDb(userId: number, site: "cn" | "com") {
+export async function listNotificationsFromDb(userId: number, site: WorkspaceId) {
   if (!db) return null;
 
   const rows = await db
@@ -734,42 +723,42 @@ export async function createAuthInviteNotificationInDb(userId: number) {
     userId,
     "auth_invite",
     "你可以申请认证作者",
-    "你的贡献已经满足认证作者邀请条件，可以开始整理更系统的长文章。",
+    "你的贡献已经满足认证作者邀请条件，可以开始整理更系统的结构化条目。",
     "user",
     userId,
   );
 }
 
-export async function createContentExpiryNotificationInDb(userId: number, articleSlug: string) {
-  const article = await resolveArticleBySlug(articleSlug);
-  if (!article) return null;
+export async function createContentExpiryNotificationInDb(userId: number, entrySlug: string) {
+  const entry = await resolveEntryBySlug(entrySlug);
+  if (!entry) return null;
 
   await createNotificationInDb(
     userId,
     "expiry",
-    "文章需要重新确认",
-    `文章 ${articleSlug} 已较久未确认，请检查内容是否仍然准确。`,
-    "article",
-    article.id,
+    "条目需要重新确认",
+    `条目 ${entrySlug} 已较久未确认，请检查内容是否仍然准确。`,
+    "entry",
+    entry.id,
   );
 
-  return article;
+  return entry;
 }
 
-export async function createArticleChangedNotificationInDb(articleSlug: string, note: string) {
-  const article = await resolveArticleBySlug(articleSlug);
-  if (!article) return null;
+export async function createEntryChangedNotificationInDb(entrySlug: string, note: string) {
+  const entry = await resolveEntryBySlug(entrySlug);
+  if (!entry) return null;
 
   await createNotificationInDb(
-    article.authorId,
+    entry.authorId,
     "changed",
     "有人反馈内容有变化",
     note,
-    "article",
-    article.id,
+    "entry",
+    entry.id,
   );
 
-  return article;
+  return entry;
 }
 
 export async function createSpaceClaimNotificationInDb(userId: number, spaceSlug: string) {
@@ -788,7 +777,7 @@ export async function createSpaceClaimNotificationInDb(userId: number, spaceSlug
   return space;
 }
 
-export async function markNotificationReadInDb(id: string, userId: number, site: "cn" | "com") {
+export async function markNotificationReadInDb(id: string, userId: number, site: WorkspaceId) {
   if (!db) return null;
 
   const numericId = Number(id);
@@ -819,17 +808,17 @@ export async function markNotificationReadInDb(id: string, userId: number, site:
     : null;
 }
 
-export async function createFavoriteInDb(userId: number, input: { targetType: "article" | "space"; targetId: string }) {
+export async function createFavoriteInDb(userId: number, input: { targetType: "entry" | "space"; targetId: string }) {
   if (!db) return null;
 
   const target =
-    input.targetType === "article"
-      ? await resolveFavoriteArticle(input.targetId)
+    input.targetType === "entry"
+      ? await resolveFavoriteEntry(input.targetId)
       : await resolveFavoriteSpace(input.targetId);
 
   if (!target) return null;
 
-  const targetType = input.targetType === "article" ? "article" : "space";
+  const targetType = input.targetType;
   const existing = await db
     .select({
       id: favorites.id,
@@ -889,7 +878,7 @@ export async function getProfileFromDb(userId: number) {
     .select({
       id: users.id,
       name: users.nickname,
-      school: users.school,
+      organization: users.organization,
       trustLevel: users.trustLevel,
     })
     .from(users)
@@ -905,7 +894,7 @@ export async function getProfileFromDb(userId: number) {
       title: knowledgeBases.title,
       description: knowledgeBases.description,
       category: knowledgeBases.category,
-      articleCount: knowledgeBases.articleCount,
+      entryCount: knowledgeBases.articleCount,
       favoriteCount: knowledgeBases.favoriteCount,
       recentActiveAt: knowledgeBases.updatedAt,
       helpfulCount: sql<number>`0`,
@@ -914,7 +903,7 @@ export async function getProfileFromDb(userId: number) {
     .where(eq(knowledgeBases.ownerId, userId))
     .orderBy(desc(knowledgeBases.updatedAt));
 
-  const articleContents = await db
+  const entryContents = await db
     .select({
       slug: articles.slug,
       title: articles.title,
@@ -929,7 +918,7 @@ export async function getProfileFromDb(userId: number) {
     .from(articles)
     .where(eq(articles.authorId, userId))
     .orderBy(desc(articles.updatedAt))
-    .limit(3);
+    .limit(5);
 
   const postContents = await db
     .select({
@@ -945,7 +934,7 @@ export async function getProfileFromDb(userId: number) {
     .from(posts)
     .where(eq(posts.authorId, userId))
     .orderBy(desc(posts.updatedAt))
-    .limit(3);
+    .limit(5);
 
   const favoriteRows = await db
     .select({
@@ -958,13 +947,13 @@ export async function getProfileFromDb(userId: number) {
     .where(eq(favorites.userId, userId))
     .orderBy(desc(favorites.createdAt));
 
-  const articleIds = favoriteRows.filter((row) => row.targetType === "article").map((row) => row.targetId);
+  const entryIds = favoriteRows.filter((row) => row.targetType === "entry").map((row) => row.targetId);
   const spaceIds = favoriteRows.filter((row) => row.targetType === "space").map((row) => row.targetId);
-  const favoriteArticles = articleIds.length
+  const favoriteEntries = entryIds.length
     ? await db
         .select({ id: articles.id, slug: articles.slug, title: articles.title })
         .from(articles)
-        .where(inArray(articles.id, articleIds))
+        .where(inArray(articles.id, entryIds))
     : [];
   const favoriteSpaces = spaceIds.length
     ? await db
@@ -973,7 +962,7 @@ export async function getProfileFromDb(userId: number) {
         .where(inArray(knowledgeBases.id, spaceIds))
     : [];
 
-  const articleMap = new Map(favoriteArticles.map((row) => [row.id, row]));
+  const entryMap = new Map(favoriteEntries.map((row) => [row.id, row]));
   const spaceMap = new Map(favoriteSpaces.map((row) => [row.id, row]));
 
   const helpedResult = await db
@@ -994,11 +983,11 @@ export async function getProfileFromDb(userId: number) {
     user: {
       id: String(user.id),
       name: user.name,
-      school: user.school ?? "黑河学院",
+      organization: user.organization ?? "",
     },
     stats: {
       helpedCount: (helpedResult[0]?.helpedCount ?? 0) + (solvedResult[0]?.solvedCount ?? 0),
-      articleCount: articleContents.length,
+      entryCount: entryContents.length,
       favoriteCount: favoriteRows.length,
     },
     spaces: ownedSpaces.map((row) =>
@@ -1009,7 +998,7 @@ export async function getProfileFromDb(userId: number) {
       }),
     ),
     contents: [
-      ...articleContents.map((row) => ({
+      ...entryContents.map((row) => ({
         id: row.slug,
         slug: row.slug,
         spaceId: "",
@@ -1040,10 +1029,11 @@ export async function getProfileFromDb(userId: number) {
       })),
     ],
     favorites: favoriteRows.map((row) => {
-      const target = row.targetType === "article" ? articleMap.get(row.targetId) : spaceMap.get(row.targetId);
+      const isEntry = row.targetType === "entry";
+      const target = isEntry ? entryMap.get(row.targetId) : spaceMap.get(row.targetId);
       return {
         id: String(row.id),
-        targetType: row.targetType as "article" | "space",
+        targetType: isEntry ? "entry" : "space",
         targetId: target?.slug ?? String(row.targetId),
         title: target?.title ?? String(row.targetId),
         createdAt: toIso(row.createdAt) ?? new Date().toISOString(),
@@ -1054,7 +1044,7 @@ export async function getProfileFromDb(userId: number) {
 }
 
 export async function recordSearchLogInDb(input: {
-  site?: "cn" | "com";
+  site?: WorkspaceId;
   userId?: number | null;
   query: string;
   resultCount: number;
@@ -1063,10 +1053,11 @@ export async function recordSearchLogInDb(input: {
   if (!db) return null;
   await ensureSearchLogsSiteColumn();
 
+  const site = normalizeWorkspaceId(input.site, DEFAULT_WORKSPACE_ID);
   const [record] = await db
     .insert(searchLogs)
     .values({
-      site: input.site ?? "cn",
+      site,
       userId: input.userId ?? null,
       query: input.query,
       resultCount: input.resultCount,
@@ -1084,7 +1075,7 @@ export async function recordSearchLogInDb(input: {
   return record
     ? ({
         id: String(record.id),
-        site: record.site === "com" ? "com" : "cn",
+        site: record.site,
         query: record.query,
         resultCount: record.resultCount,
         usedAi: record.usedAi,
@@ -1093,7 +1084,7 @@ export async function recordSearchLogInDb(input: {
     : null;
 }
 
-export async function listExpiredArticlesFromDb(olderThanDays: number) {
+export async function listExpiredEntriesFromDb(olderThanDays: number) {
   if (!db) return null;
 
   const cutoff = new Date();
@@ -1110,7 +1101,7 @@ export async function listExpiredArticlesFromDb(olderThanDays: number) {
     })
     .from(articles)
     .where(
-      sql`${articles.status} = 'published' and coalesce(${articles.confirmedAt}, ${articles.updatedAt}) < ${cutoff.toISOString()}`
+      sql`${articles.status} = 'published' and coalesce(${articles.confirmedAt}, ${articles.updatedAt}) < ${cutoff.toISOString()}`,
     )
     .limit(100);
 
@@ -1124,9 +1115,14 @@ export async function listExpiredArticlesFromDb(olderThanDays: number) {
   }));
 }
 
-export async function listSearchGapsFromDb() {
+export async function listSearchGapsFromDb(site: string = DEFAULT_WORKSPACE_ID) {
   if (!db) return null;
   await ensureSearchLogsSiteColumn();
+
+  const whereClause =
+    site === "all"
+      ? eq(searchLogs.resultCount, 0)
+      : and(eq(searchLogs.site, site), eq(searchLogs.resultCount, 0));
 
   const rows = await db
     .select({
@@ -1135,7 +1131,7 @@ export async function listSearchGapsFromDb() {
       lastSearchedAt: sql<Date>`max(${searchLogs.createdAt})`,
     })
     .from(searchLogs)
-    .where(and(eq(searchLogs.site, "cn"), eq(searchLogs.resultCount, 0)))
+    .where(whereClause)
     .groupBy(searchLogs.query)
     .orderBy(sql`count(*) desc`, sql`max(${searchLogs.createdAt}) desc`)
     .limit(50);
@@ -1147,65 +1143,36 @@ export async function listSearchGapsFromDb() {
   }));
 }
 
-export async function searchContentFromDb(query: string) {
+export async function searchContentFromDb(query: string, site: WorkspaceId = DEFAULT_WORKSPACE_ID) {
   if (!db) return null;
 
   const value = query.trim();
   if (!value) {
     return {
       matchStatus: "none",
-      articles: [],
+      entries: [],
       posts: [],
       spaces: [],
     } satisfies SearchResponse;
   }
 
+  const safeSite = normalizeWorkspaceId(site);
   const pattern = `%${value}%`;
-  const documentRows = await db
-    .select({
-      targetType: searchDocuments.targetType,
-      targetId: searchDocuments.targetId,
-      title: searchDocuments.title,
-      body: searchDocuments.body,
-      spaceSlug: searchDocuments.spaceSlug,
-      payload: searchDocuments.payload,
-      updatedAt: searchDocuments.updatedAt,
-      rank: sql<number>`ts_rank(
-        to_tsvector('simple', ${searchDocuments.title} || ' ' || ${searchDocuments.body}),
-        plainto_tsquery('simple', ${value})
-      )`,
-      exactRank: sql<number>`case when lower(${searchDocuments.title}) = lower(${value}) then 2 when ${searchDocuments.title} ilike ${pattern} then 1 else 0 end`,
-    })
-    .from(searchDocuments)
-    .where(
-      and(
-        eq(searchDocuments.site, "cn"),
-        sql`(
-          to_tsvector('simple', ${searchDocuments.title} || ' ' || ${searchDocuments.body}) @@ plainto_tsquery('simple', ${value})
-          or ${searchDocuments.title} ilike ${pattern}
-          or ${searchDocuments.body} ilike ${pattern}
-        )`,
-      ),
-    )
-    .orderBy(
-      sql`case when lower(${searchDocuments.title}) = lower(${value}) then 2 when ${searchDocuments.title} ilike ${pattern} then 1 else 0 end desc`,
-      sql`ts_rank(to_tsvector('simple', ${searchDocuments.title} || ' ' || ${searchDocuments.body}), plainto_tsquery('simple', ${value})) desc`,
-      desc(searchDocuments.updatedAt),
-    )
-    .limit(30);
+  const documentRows = await querySearchDocuments(safeSite, value, pattern);
 
   if (documentRows.length === 0) {
-    await refreshSearchDocumentsInDb();
-    return searchContentFromDocuments(value, pattern);
+    await refreshSearchDocumentsInDb(safeSite);
+    const refreshedRows = await querySearchDocuments(safeSite, value, pattern);
+    return toSearchResponse(refreshedRows);
   }
 
   return toSearchResponse(documentRows);
 }
 
-async function searchContentFromDocuments(value: string, pattern: string) {
-  if (!db) return null;
+async function querySearchDocuments(site: WorkspaceId, value: string, pattern: string) {
+  if (!db) return [];
 
-  const rows = await db
+  return db
     .select({
       targetType: searchDocuments.targetType,
       targetId: searchDocuments.targetId,
@@ -1223,7 +1190,7 @@ async function searchContentFromDocuments(value: string, pattern: string) {
     .from(searchDocuments)
     .where(
       and(
-        eq(searchDocuments.site, "cn"),
+        eq(searchDocuments.site, site),
         sql`(
           to_tsvector('simple', ${searchDocuments.title} || ' ' || ${searchDocuments.body}) @@ plainto_tsquery('simple', ${value})
           or ${searchDocuments.title} ilike ${pattern}
@@ -1237,8 +1204,6 @@ async function searchContentFromDocuments(value: string, pattern: string) {
       desc(searchDocuments.updatedAt),
     )
     .limit(30);
-
-  return toSearchResponse(rows);
 }
 
 interface SearchDocumentResultRow {
@@ -1253,16 +1218,16 @@ interface SearchDocumentResultRow {
   exactRank?: number;
 }
 
-function toSearchResponse(rows: SearchDocumentResultRow[]) {
-  const articleRows = rows.filter((row) => row.targetType === "article").slice(0, 10);
+function toSearchResponse(rows: SearchDocumentResultRow[]): SearchResponse {
+  const entryRows = rows.filter((row) => row.targetType === "entry").slice(0, 10);
   const postRows = rows.filter((row) => row.targetType === "post").slice(0, 10);
   const spaceRows = rows.filter((row) => row.targetType === "space").slice(0, 10);
-  const total = articleRows.length + postRows.length + spaceRows.length;
+  const total = entryRows.length + postRows.length + spaceRows.length;
   const matchStatus = total === 0 ? "none" : rows.some((row) => Number(row.exactRank ?? 0) >= 2) ? "exact" : "partial";
 
   return {
     matchStatus,
-    articles: articleRows.map((row) => ({
+    entries: entryRows.map((row) => ({
       id: stringFromPayload(row.payload, "slug") ?? row.targetId,
       slug: stringFromPayload(row.payload, "slug") ?? row.targetId,
       spaceId: row.spaceSlug ?? "",
@@ -1275,7 +1240,7 @@ function toSearchResponse(rows: SearchDocumentResultRow[]) {
       favoriteCount: numberFromPayload(row.payload, "favoriteCount"),
       confirmedAt: stringFromPayload(row.payload, "confirmedAt"),
       updatedAt: toIso(row.updatedAt) ?? new Date().toISOString(),
-    }) satisfies ArticleSummary),
+    }) satisfies EntrySummary),
     posts: postRows.map((row) => ({
       id: row.targetId,
       spaceId: row.spaceSlug ?? "",
@@ -1283,7 +1248,7 @@ function toSearchResponse(rows: SearchDocumentResultRow[]) {
       tags: arrayFromPayload(row.payload, "tags"),
       author: {
         id: stringFromPayload(row.payload, "authorId") ?? "0",
-        name: stringFromPayload(row.payload, "authorName") ?? "同学",
+        name: stringFromPayload(row.payload, "authorName") ?? "成员",
       },
       helpfulCount: numberFromPayload(row.payload, "helpfulCount"),
       replyCount: numberFromPayload(row.payload, "replyCount"),
@@ -1298,7 +1263,7 @@ function toSearchResponse(rows: SearchDocumentResultRow[]) {
         title: row.title,
         description: row.body,
         category: stringFromPayload(row.payload, "category"),
-        articleCount: numberFromPayload(row.payload, "articleCount"),
+        entryCount: numberFromPayload(row.payload, "entryCount"),
         favoriteCount: numberFromPayload(row.payload, "favoriteCount"),
         recentActiveAt: row.updatedAt,
         maintainerId: numberFromPayload(row.payload, "maintainerId"),
@@ -1306,7 +1271,7 @@ function toSearchResponse(rows: SearchDocumentResultRow[]) {
         helpfulCount: numberFromPayload(row.payload, "helpfulCount"),
       }),
     ),
-  } satisfies SearchResponse;
+  };
 }
 
 function numberFromPayload(payload: Record<string, unknown>, key: string) {
@@ -1324,17 +1289,18 @@ function arrayFromPayload(payload: Record<string, unknown>, key: string) {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
-export async function refreshSearchDocumentsInDb() {
+export async function refreshSearchDocumentsInDb(site: WorkspaceId = DEFAULT_WORKSPACE_ID) {
   if (!db) return null;
 
-  const [spaceRows, articleRows, postRows] = await Promise.all([
+  const safeSite = normalizeWorkspaceId(site);
+  const [spaceRows, entryRows, postRows] = await Promise.all([
     db
       .select({
         slug: knowledgeBases.slug,
         title: knowledgeBases.title,
         description: knowledgeBases.description,
         category: knowledgeBases.category,
-        articleCount: knowledgeBases.articleCount,
+        entryCount: knowledgeBases.articleCount,
         favoriteCount: knowledgeBases.favoriteCount,
         updatedAt: knowledgeBases.updatedAt,
         maintainerId: users.id,
@@ -1376,11 +1342,11 @@ export async function refreshSearchDocumentsInDb() {
       .innerJoin(users, eq(posts.authorId, users.id)),
   ]);
 
-  await db.delete(searchDocuments).where(eq(searchDocuments.site, "cn"));
+  await db.delete(searchDocuments).where(eq(searchDocuments.site, safeSite));
 
   const values = [
     ...spaceRows.map((row) => ({
-      site: "cn",
+      site: safeSite,
       targetType: "space",
       targetId: row.slug,
       title: row.title,
@@ -1388,7 +1354,7 @@ export async function refreshSearchDocumentsInDb() {
       spaceSlug: row.slug,
       payload: {
         category: row.category,
-        articleCount: row.articleCount,
+        entryCount: row.entryCount,
         favoriteCount: row.favoriteCount,
         helpfulCount: 0,
         maintainerId: row.maintainerId,
@@ -1396,9 +1362,9 @@ export async function refreshSearchDocumentsInDb() {
       },
       updatedAt: row.updatedAt,
     })),
-    ...articleRows.map((row) => ({
-      site: "cn",
-      targetType: "article",
+    ...entryRows.map((row) => ({
+      site: safeSite,
+      targetType: "entry",
       targetId: String(row.dbId),
       title: row.title,
       body: row.content,
@@ -1414,10 +1380,10 @@ export async function refreshSearchDocumentsInDb() {
       updatedAt: row.updatedAt,
     })),
     ...postRows.map((row) => ({
-      site: "cn",
+      site: safeSite,
       targetType: "post",
       targetId: String(row.id),
-      title: summarizeContent(row.content).slice(0, 80) || `帖子 ${row.id}`,
+      title: summarizeContent(row.content).slice(0, 80) || `讨论 ${row.id}`,
       body: row.content,
       spaceSlug: row.spaceSlug ?? null,
       payload: {
@@ -1442,7 +1408,7 @@ export async function refreshSearchDocumentsInDb() {
 export async function listFeedFromDb(page: number, pageSize: number) {
   if (!db) return null;
 
-  const [articleRows, postRows, changedRows] = await Promise.all([
+  const [entryRows, postRows, changedRows] = await Promise.all([
     db
       .select({
         id: articles.id,
@@ -1476,7 +1442,7 @@ export async function listFeedFromDb(page: number, pageSize: number) {
     db
       .select({
         id: feedbacks.id,
-        articleSlug: articles.slug,
+        entrySlug: articles.slug,
         title: articles.title,
         note: feedbacks.changedNote,
         actorName: users.nickname,
@@ -1485,17 +1451,17 @@ export async function listFeedFromDb(page: number, pageSize: number) {
       .from(feedbacks)
       .innerJoin(articles, eq(feedbacks.targetId, articles.id))
       .innerJoin(users, eq(feedbacks.userId, users.id))
-      .where(and(eq(feedbacks.targetType, "article"), eq(feedbacks.type, "changed")))
+      .where(and(eq(feedbacks.targetType, "entry"), eq(feedbacks.type, "changed")))
       .orderBy(desc(feedbacks.createdAt))
       .limit(30),
   ]);
 
-  const allItems: FrontlifeFeedItem[] = [
-    ...articleRows.map((row) => ({
-      id: `article-${row.id}`,
-      type: "article" as const,
+  const allItems: FeedItem[] = [
+    ...entryRows.map((row) => ({
+      id: `entry-${row.id}`,
+      type: "entry" as const,
       createdAt: toIso(row.createdAt) ?? new Date().toISOString(),
-      articleId: row.slug,
+      entryId: row.slug,
       spaceId: row.kbSlug,
       title: row.title,
       summary: summarizeContent(row.content),
@@ -1516,7 +1482,7 @@ export async function listFeedFromDb(page: number, pageSize: number) {
       id: `changed-${row.id}`,
       type: "changed" as const,
       createdAt: toIso(row.createdAt) ?? new Date().toISOString(),
-      articleId: row.articleSlug,
+      entryId: row.entrySlug,
       title: row.title,
       note: row.note ?? "有人反馈可能有变化",
       actorName: row.actorName,
@@ -1547,7 +1513,7 @@ async function resolveSpaceBySlug(spaceSlug: string) {
   return rows[0] ?? null;
 }
 
-async function resolveArticleBySlug(articleSlug: string) {
+async function resolveEntryBySlug(entrySlug: string) {
   if (!db) return null;
 
   const rows = await db
@@ -1558,12 +1524,12 @@ async function resolveArticleBySlug(articleSlug: string) {
       authorId: articles.authorId,
     })
     .from(articles)
-    .where(eq(articles.slug, articleSlug));
+    .where(eq(articles.slug, entrySlug));
 
   return rows[0] ?? null;
 }
 
-async function resolveFavoriteArticle(articleSlug: string) {
+async function resolveFavoriteEntry(entrySlug: string) {
   if (!db) return null;
 
   const rows = await db
@@ -1574,7 +1540,7 @@ async function resolveFavoriteArticle(articleSlug: string) {
       ownerId: articles.authorId,
     })
     .from(articles)
-    .where(eq(articles.slug, articleSlug));
+    .where(eq(articles.slug, entrySlug));
 
   return rows[0] ?? null;
 }
@@ -1604,8 +1570,7 @@ async function resolveUserNotificationSite(userId: number) {
     .where(eq(users.id, userId))
     .limit(1);
 
-  const site = rows[0]?.site;
-  return site === "com" ? "com" : site === "cn" ? "cn" : null;
+  return rows[0]?.site || null;
 }
 
 async function createNotificationInDb(
@@ -1633,7 +1598,7 @@ async function createNotificationInDb(
 
 async function recordTrustEvent(
   userId: number,
-  action: "post_created" | "article_helpful" | "content_favorited" | "help_solved",
+  action: "post_created" | "entry_helpful" | "content_favorited" | "help_solved",
   points: number,
   relatedType: string,
   relatedId: number,
@@ -1684,17 +1649,16 @@ async function updateTrustLevelFromEvents(userId: number) {
       })
       .where(eq(users.id, userId));
 
-    await syncAccountLevelFromCampusTrust(user.accountId, user.trustLevel, nextTrustLevel, userId);
+    await syncAccountLevelFromTrust(user.accountId, user.trustLevel, nextTrustLevel, userId);
     await createNotificationInDb(userId, "trust", "权限已升级", `你当前的贡献已提升到 ${nextTrustLevel}。`, "user", userId);
 
-    // 升级到 author 时发送认证邀请通知
     if (nextTrustLevel === "author") {
       await createAuthInviteNotificationInDb(userId);
     }
   }
 }
 
-async function syncAccountLevelFromCampusTrust(
+async function syncAccountLevelFromTrust(
   accountId: number | null,
   previousTrustLevel: typeof users.$inferSelect.trustLevel,
   nextTrustLevel: typeof users.$inferSelect.trustLevel,
@@ -1727,7 +1691,7 @@ async function syncAccountLevelFromCampusTrust(
     accountId,
     fromLevel: account.globalLevel ?? previousTrustLevel,
     toLevel: nextGlobalLevel,
-    reason: "campus_trust_upgrade",
+    reason: "trust_upgrade",
     changedBy,
   });
 }
@@ -1772,7 +1736,7 @@ async function getPostById(postId: number, spaceSlug: string) {
 }
 
 async function insertActivity(
-  targetType: "article" | "post" | "knowledge_base",
+  targetType: "entry" | "post" | "knowledge_base",
   targetId: number,
   action: "helpful" | "changed" | "reply" | "update",
   userId: number,
@@ -1793,7 +1757,7 @@ function mapSpaceRow(row: {
   title: string;
   description: string | null;
   category: string | null;
-  articleCount: number;
+  entryCount: number;
   favoriteCount: number;
   recentActiveAt: Date | string | null;
   maintainerId: number | null;
@@ -1807,19 +1771,19 @@ function mapSpaceRow(row: {
     description: row.description ?? "",
     iconName: categoryToIcon(row.category),
     category: row.category ?? "",
-    articleCount: row.articleCount,
+    entryCount: row.entryCount,
     helpfulCount: row.helpfulCount,
     favoriteCount: row.favoriteCount,
     recentActiveAt: toIso(row.recentActiveAt) ?? new Date().toISOString(),
     maintainer: {
       id: row.maintainerId ? String(row.maintainerId) : "0",
-      name: row.maintainerName ?? "盘根编辑",
+      name: row.maintainerName ?? "空间维护者",
     },
   } satisfies SpaceSummary;
 }
 
 function categoryToIcon(category: string | null) {
-  return getCategoryBySlug(category ?? "")?.iconName ?? "BookOpen";
+  return getSpaceCategoryBySlug(category ?? "")?.iconName ?? "BookOpen";
 }
 
 function summarizeContent(content: string) {
@@ -1841,7 +1805,7 @@ function slugify(text: string) {
     .replace(/-+/g, "-")
     .slice(0, 80);
 
-  return ascii || `article-${Date.now()}`;
+  return ascii || `entry-${Date.now()}`;
 }
 
 function toIso(value: Date | string | null | undefined) {

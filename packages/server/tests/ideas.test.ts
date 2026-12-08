@@ -3,7 +3,7 @@ import { app } from "../src/app";
 import { db } from "../src/db/client";
 import { signToken } from "../src/lib/auth";
 
-function userAuthorization(userId = "1", site = "cn") {
+function userAuthorization(userId = "1", site = "default") {
   return `Bearer ${signToken({ sub: userId, name: "Test User", site, role: "user" })}`;
 }
 
@@ -223,7 +223,7 @@ describe.skipIf(!db)("Ideas API Postgres Integration", () => {
       headers: { "Content-Type": "application/json", Authorization: authHeader },
       body: JSON.stringify({
         response_type: "solution",
-        content: "我认为这个点子可以通过在校园贴吧先进行赠送引流测试。",
+        content: "我认为这个点子可以通过先在小范围社群里进行试运行验证。",
       }),
     });
     expect(responseRes.status).toBe(201);

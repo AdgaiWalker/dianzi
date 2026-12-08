@@ -1,13 +1,11 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { isWorkspaceId } from "@dianzi/shared";
 import { SiteAccessError } from "../../db/site-aware";
-import { fail, ok, readJson, sendResult } from '../../lib/http';
+import { fail, ok, readJson, sendResult } from "../../lib/http";
 import { authMiddleware, requireAuthUser, resolveAuthUser } from "../../middleware/auth";
-import { requireSiteContext } from "../../middleware/site";
+import { requireSiteContext, resolveConcreteWorkspace } from "../../middleware/site";
 import {
-  updateAdminUserRole,
-  updateAdminUserStatus,
-  updateSiteConfig,
   PlatformPermissionError,
   readAdminContent,
   readAdminSummary,
@@ -15,32 +13,61 @@ import {
   readAuditLogs,
   readContentQualityReport,
   readFeatureFlags,
+  readFrameworkConfig,
   readPlatformCapabilities,
   readSiteConfigs,
+  updateAdminUserRole,
+  updateAdminUserStatus,
+  updateFrameworkConfig,
+  updateSiteConfig,
 } from "./service";
-import type { UpdateAdminUserRoleRequest, UpdateAdminUserStatusRequest, UpdateSiteConfigRequest } from "./types";
+import type {
+  UpdateAdminUserRoleRequest,
+  UpdateAdminUserStatusRequest,
+  UpdateSiteConfigRequest,
+} from "./types";
 
 export const platformRoute = new Hono();
 
-platformRoute.get("/api/platform/capabilities", async (c) => {
-  const site = c.req.query("site");
-  if (site !== "campus" && site !== "compass") {
-    return fail(c, 400, "VALIDATION_ERROR", "能力站点参数必须是 campus 或 compass");
-  }
+platformRoute.get("/api/framework/config", async (c) => {
+  const workspace = resolveConcreteWorkspace(requireSiteContext(c));
+  const config = await readFrameworkConfig(workspace);
+  return ok(c, config);
+});
 
-  return ok(c, await readPlatformCapabilities(site, resolveAuthUser(c)));
+platformRoute.get("/api/platform/capabilities", async (c) => {
+  const raw = c.req.query("workspace") ?? c.req.query("site");
+  if (raw !== undefined && !isWorkspaceId(raw.trim().toLowerCase())) {
+    return fail(c, 400, "VALIDATION_ERROR", "工作区标识格式不正确");
+  }
+  const workspace = raw ? raw.trim().toLowerCase() : resolveConcreteWorkspace(requireSiteContext(c));
+  return ok(c, await readPlatformCapabilities(workspace, resolveAuthUser(c)));
 });
 
 platformRoute.get("/api/platform/feature-flags", async (c) => {
-  const site = c.req.query("site");
-  if (site !== "campus" && site !== "compass") {
-    return fail(c, 400, "VALIDATION_ERROR", "Feature flag 站点参数必须是 campus 或 compass");
+  const raw = c.req.query("workspace") ?? c.req.query("site");
+  if (raw !== undefined && raw !== "all" && !isWorkspaceId(raw.trim().toLowerCase())) {
+    return fail(c, 400, "VALIDATION_ERROR", "工作区标识格式不正确");
   }
-
-  return ok(c, await readFeatureFlags(site!));
+  const workspace =
+    raw && raw !== "all" ? raw.trim().toLowerCase() : resolveConcreteWorkspace(requireSiteContext(c));
+  return ok(c, await readFeatureFlags(workspace));
 });
 
 platformRoute.use("/api/admin/*", authMiddleware);
+
+platformRoute.put("/api/admin/framework-config", async (c) => {
+  try {
+    const result = await updateFrameworkConfig(
+      requireSiteContext(c),
+      requireAuthUser(c),
+      await readJson<unknown>(c),
+    );
+    return sendResult(c, result);
+  } catch (error) {
+    return handleKnownError(c, error);
+  }
+});
 
 platformRoute.get("/api/admin/summary", async (c) => {
   try {

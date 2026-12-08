@@ -1,4 +1,4 @@
-import type { SiteContext } from './site';
+import type { SiteContext, WorkspaceId } from './site';
 
 export type LegalDocumentType = 'privacy' | 'terms';
 export type LegalDocumentStatus = 'published' | 'archived';
@@ -18,7 +18,7 @@ export interface LegalDocumentRecord {
 export interface UserConsentRecord {
   id: string;
   userId: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   documentType: LegalDocumentType;
   version: string;
   consentedAt: string;
@@ -27,7 +27,7 @@ export interface UserConsentRecord {
 export interface AccountDeletionRequestRecord {
   id: string;
   userId: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   status: AccountDeletionStatus;
   reason?: string;
   requestedAt: string;
@@ -36,13 +36,13 @@ export interface AccountDeletionRequestRecord {
 
 export interface DataExportResponse {
   userId: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   exportedAt: string;
   payload: Record<string, unknown>;
 }
 
 export interface ConsentRequest {
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
   version: string;
 }
 
@@ -51,7 +51,7 @@ export interface AccountDeletionRequestInput {
 }
 
 export interface CreateLegalDocumentRequest {
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   type: LegalDocumentType;
   version: string;
   title: string;

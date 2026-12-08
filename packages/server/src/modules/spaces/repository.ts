@@ -1,20 +1,27 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { getCategoryBySlug, type AdminCampusArticleDetail, type ModerationTaskRecord, type SpaceClaimScanItem } from "@dianzi/shared";
+import {
+  DEFAULT_WORKSPACE_ID,
+  getSpaceCategoryBySlug,
+  normalizeWorkspaceId,
+  type AdminEntryDetail,
+  type ModerationTaskRecord,
+  type SpaceClaimScanItem,
+  type WorkspaceId,
+} from "@dianzi/shared";
 import { db } from "../../db/client";
 import { articles, knowledgeBases, moderationTasks, notifications, posts, users } from "../../db/schema";
-import type { CampusModuleStatus, CreateCampusSpaceRequest, SiteContext, SpaceSummary } from "./types";
+import type { CreateSpaceRequest, SpacesModuleStatus, SpaceSummary } from "./types";
 
-export function getCampusModuleStatus(): CampusModuleStatus {
-  return { module: "campus", ready: true };
+export function getSpacesModuleStatus(): SpacesModuleStatus {
+  return { module: "spaces", ready: true };
 }
 
-export async function createCampusSpace(
-  site: SiteContext,
+export async function createSpace(
+  workspace: WorkspaceId,
   ownerId: number,
-  input: CreateCampusSpaceRequest,
+  input: CreateSpaceRequest,
 ): Promise<SpaceSummary | null | "duplicate"> {
   if (!db) return null;
-  if (site !== "cn") return null;
 
   const existing = await db
     .select({ id: knowledgeBases.id })
@@ -42,7 +49,7 @@ export async function createCampusSpace(
       title: knowledgeBases.title,
       description: knowledgeBases.description,
       category: knowledgeBases.category,
-      articleCount: knowledgeBases.articleCount,
+      entryCount: knowledgeBases.articleCount,
       favoriteCount: knowledgeBases.favoriteCount,
       recentActiveAt: knowledgeBases.updatedAt,
     });
@@ -52,7 +59,7 @@ export async function createCampusSpace(
   const [owner] = await db
     .select({ id: users.id, name: users.nickname })
     .from(users)
-    .where(and(eq(users.id, ownerId), eq(users.site, "cn")))
+    .where(and(eq(users.id, ownerId), eq(users.site, normalizeWorkspaceId(workspace))))
     .limit(1);
 
   return {
@@ -60,9 +67,9 @@ export async function createCampusSpace(
     slug: space.slug,
     title: space.title,
     description: space.description ?? "",
-    iconName: getCategoryBySlug(space.category ?? "")?.iconName ?? "BookOpen",
+    iconName: getSpaceCategoryBySlug(space.category ?? "")?.iconName ?? "BookOpen",
     category: space.category ?? "",
-    articleCount: space.articleCount,
+    entryCount: space.entryCount,
     helpfulCount: 0,
     favoriteCount: space.favoriteCount,
     recentActiveAt: space.recentActiveAt.toISOString(),
@@ -73,37 +80,36 @@ export async function createCampusSpace(
   };
 }
 
-export async function canCreateCampusSpace(userId: number) {
+export async function canCreateSpace(userId: number) {
   if (!db) return false;
 
   const rows = await db
     .select({
       role: users.role,
       trustLevel: users.trustLevel,
-      site: users.site,
     })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
 
   const user = rows[0];
-  if (!user || user.site !== "cn") return false;
+  if (!user) return false;
   return user.role === "editor" || user.role === "admin" || user.trustLevel === "senior" || user.trustLevel === "admin";
 }
 
-export async function userExistsInCampus(userId: number) {
+export async function userExistsInWorkspace(userId: number, workspace: WorkspaceId) {
   if (!db) return false;
 
   const rows = await db
     .select({ id: users.id })
     .from(users)
-    .where(and(eq(users.id, userId), eq(users.site, "cn")))
+    .where(and(eq(users.id, userId), eq(users.site, normalizeWorkspaceId(workspace))))
     .limit(1);
 
   return Boolean(rows[0]);
 }
 
-export async function getCampusAdminArticleDetail(id: number): Promise<AdminCampusArticleDetail | null> {
+export async function getAdminEntryDetail(id: number): Promise<AdminEntryDetail | null> {
   if (!db) return null;
 
   const rows = await db
@@ -151,13 +157,15 @@ export async function getCampusAdminArticleDetail(id: number): Promise<AdminCamp
   };
 }
 
-export async function scanStaleCampusSpacesForClaim(input: {
+export async function scanStaleSpacesForClaim(input: {
+  site: WorkspaceId;
   candidateUserId: number;
   olderThanDays: number;
   limit: number;
 }): Promise<{ items: SpaceClaimScanItem[]; skippedCount: number } | null> {
   if (!db) return null;
 
+  const site = normalizeWorkspaceId(input.site, DEFAULT_WORKSPACE_ID);
   const cutoff = new Date(Date.now() - input.olderThanDays * 24 * 60 * 60 * 1000);
   const spaces = await db
     .select({
@@ -189,8 +197,8 @@ export async function scanStaleCampusSpacesForClaim(input: {
   const spaceIds = candidateSpaces.map((space) => space.dbId);
   const spaceSlugs = candidateSpaces.map((space) => space.slug);
 
-  // Batch-read article activity, post activity, and existing pending claim tasks in 3 O(1) queries instead of 3N.
-  const [articleActivityRows, postActivityRows, existingTaskRows] = await Promise.all([
+  // Batch-read entry activity, post activity, and existing pending claim tasks in 3 O(1) queries.
+  const [entryActivityRows, postActivityRows, existingTaskRows] = await Promise.all([
     db
       .select({
         kbId: articles.kbId,
@@ -212,7 +220,7 @@ export async function scanStaleCampusSpacesForClaim(input: {
       .from(moderationTasks)
       .where(
         and(
-          eq(moderationTasks.site, "cn"),
+          eq(moderationTasks.site, site),
           eq(moderationTasks.type, "space_claim"),
           eq(moderationTasks.status, "pending"),
           eq(moderationTasks.targetType, "space"),
@@ -222,9 +230,9 @@ export async function scanStaleCampusSpacesForClaim(input: {
       ),
   ]);
 
-  const articleLatestByKb = new Map<number, Date>();
-  for (const row of articleActivityRows) {
-    if (row.latestAt instanceof Date) articleLatestByKb.set(row.kbId, row.latestAt);
+  const entryLatestByKb = new Map<number, Date>();
+  for (const row of entryActivityRows) {
+    if (row.latestAt instanceof Date) entryLatestByKb.set(row.kbId, row.latestAt);
   }
   const postLatestByKb = new Map<number, Date>();
   for (const row of postActivityRows) {
@@ -242,7 +250,7 @@ export async function scanStaleCampusSpacesForClaim(input: {
 
     const activityDates = [
       space.updatedAt,
-      articleLatestByKb.get(space.dbId),
+      entryLatestByKb.get(space.dbId),
       postLatestByKb.get(space.dbId),
     ].filter((value): value is Date => value instanceof Date);
     const lastActiveAt = new Date(Math.max(...activityDates.map((value) => value.getTime())));
@@ -263,7 +271,7 @@ export async function scanStaleCampusSpacesForClaim(input: {
     .insert(moderationTasks)
     .values(
       toCreate.map(({ space, lastActiveAt }) => ({
-        site: "cn" as const,
+        site,
         type: "space_claim",
         status: "pending",
         targetType: "space",
@@ -287,7 +295,7 @@ export async function scanStaleCampusSpacesForClaim(input: {
     .filter(({ space }) => taskIdBySlug.has(space.slug))
     .map(({ space }) => ({
       userId: input.candidateUserId,
-      site: "cn" as const,
+      site,
       type: "claim" as const,
       title: "空间可以认领",
       content: `空间 ${space.title} 已较久无人维护，你可以参与认领。`,

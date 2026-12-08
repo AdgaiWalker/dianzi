@@ -1,6 +1,6 @@
 import type { AuthTokenPayload } from "../../lib/auth";
-import { createArticleChangedNotificationInDb } from "../../data/postgres";
-import { approveSpaceClaimTask } from "../campus/repository";
+import { createEntryChangedNotificationInDb } from "../../data/postgres";
+import { approveSpaceClaimTask } from "../spaces/repository";
 import { assertSiteReadable } from "../../db/site-aware";
 import { applyApplicationReview } from "../identity/service";
 import { writeAuditLog } from "../platform/service";
@@ -10,11 +10,10 @@ import {
   listModerationTasks,
   updateModerationTaskStatus as updateTaskStatusInRepo,
 } from "./repository";
-import { isAtLeastReviewer, isAtLeastEditor } from '../platform/permissions';
+import { isAtLeastReviewer } from "../platform/permissions";
 import type {
   CreateModerationTaskRequest,
   ModerationStatus,
-  ModerationTaskRecord,
   SiteContext,
   UpdateModerationTaskStatusRequest,
 } from "./types";
@@ -73,7 +72,7 @@ export async function updateModerationTaskStatus(
         site,
         targetType: "space",
         targetId: claimUpdate.after.slug,
-        action: "campus.space_claim_approved",
+        action: "spaces.space_claim_approved",
         before: { ...claimUpdate.before },
         after: { ...claimUpdate.after },
       });
@@ -81,7 +80,7 @@ export async function updateModerationTaskStatus(
   }
 
   if (result.after.type === "changed_feedback" && body.status === "resolved") {
-    await createArticleChangedNotificationInDb(result.after.targetId, result.after.reason ?? "内容可能需要重新确认");
+    await createEntryChangedNotificationInDb(result.after.targetId, result.after.reason ?? "条目可能需要重新确认");
   }
 
   if (result.after.type === "application_review" && (body.status === "resolved" || body.status === "dismissed")) {

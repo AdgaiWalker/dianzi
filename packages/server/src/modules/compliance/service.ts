@@ -1,10 +1,11 @@
+import { ALL_WORKSPACES_ID, DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "@dianzi/shared";
 import type { AuthTokenPayload } from "../../lib/auth";
 import { assertSiteReadable } from "../../db/site-aware";
 import { db } from "../../db/client";
 import {
   articles,
   behaviorEvents,
-  compassFavorites,
+  directoryFavorites,
   favorites,
   feedbacks,
   posts,
@@ -29,13 +30,13 @@ import {
   createLegalDocument,
   createUserConsent,
   exportUserData,
+  getComplianceModuleStatus as getModuleStatusFromRepo,
   listAccountDeletionRequests,
   listLegalDocuments,
-  getComplianceModuleStatus as getModuleStatusFromRepo,
   updateAccountDeletionRequestStatus,
   updateLegalDocumentStatus,
 } from "./repository";
-import { isAtLeastReviewer } from '../platform/permissions';
+import { isAtLeastReviewer } from "../platform/permissions";
 import type {
   AccountDeletionRequestInput,
   AccountDeletionStatus,
@@ -56,14 +57,15 @@ export function readLegalDocuments(site: SiteContext, type?: string) {
 export async function recordConsent(actor: AuthTokenPayload, input: ConsentRequest) {
   const userId = toNumberOrNull(actor.sub);
   if (!userId) return resultError("INVALID_TOKEN", "登录状态已失效，请重新登录", 401);
-  assertSiteReadable(input.site, actor.site, actor.role);
+  const site = normalizeWorkspaceId(input.site ?? actor.site, DEFAULT_WORKSPACE_ID);
+  assertSiteReadable(site, actor.site, actor.role);
   if (!input.version?.trim()) return resultError("VALIDATION_ERROR", "请提供协议版本", 400);
 
-  return resultOk({ items: await createUserConsent(userId, input.site, input.version.trim()) });
+  return resultOk({ items: await createUserConsent(userId, site, input.version.trim()) });
 }
 
 export async function readUserDataExport(actor: AuthTokenPayload) {
-  const site = actor.site === "com" ? "com" : "cn";
+  const site = normalizeWorkspaceId(actor.site, DEFAULT_WORKSPACE_ID);
   const userId = await resolveCurrentProfileId(actor, site);
   if (!userId) return resultError("INVALID_TOKEN", "登录状态已失效，请重新登录", 401);
 
@@ -73,7 +75,7 @@ export async function readUserDataExport(actor: AuthTokenPayload) {
   const accountId = toNumberOrNull(actor.accountId ?? "");
   if (!accountId) return resultOk(data);
 
-  const [account, profiles] = await Promise.all([findAccountById(accountId), readAccountProfiles(accountId)]);
+  const [account, profiles] = await Promise.all([findAccountById(accountId), readAccountProfiles(accountId, site)]);
   if (!account) return resultOk(data);
 
   return resultOk({
@@ -81,7 +83,7 @@ export async function readUserDataExport(actor: AuthTokenPayload) {
     payload: {
       ...data.payload,
       account: toAccountRecord(account),
-      currentProfile: site === "cn" ? profiles.campusProfile : profiles.compassProfile,
+      currentProfile: profiles.profile,
     },
   });
 }
@@ -89,7 +91,7 @@ export async function readUserDataExport(actor: AuthTokenPayload) {
 export async function readAdminUserDataExport(site: SiteContext, actor: AuthTokenPayload, userId: number) {
   assertSiteReadable(site, actor.site, actor.role);
   assertComplianceOperator(actor);
-  if (site === "all") return resultError("VALIDATION_ERROR", "请选择具体站点后导出用户数据", 400);
+  if (site === ALL_WORKSPACES_ID) return resultError("VALIDATION_ERROR", "请选择具体工作区后导出用户数据", 400);
 
   const data = await exportUserData(userId, site);
   if (!data) return resultError("USER_NOT_FOUND", "用户不存在", 404);
@@ -115,13 +117,19 @@ export async function createAdminLegalDocument(
   assertSiteReadable(site, actor.site, actor.role);
   assertComplianceOperator(actor);
 
-  if (site !== "all" && input.site !== site) return resultError("SITE_FORBIDDEN", "只能管理当前站点的法律文档", 403);
-  if (input.site !== "cn" && input.site !== "com") return resultError("VALIDATION_ERROR", "法律文档站点不正确", 400);
-  if (input.type !== "terms" && input.type !== "privacy") return resultError("VALIDATION_ERROR", "法律文档类型不正确", 400);
+  if (site !== ALL_WORKSPACES_ID && input.site !== site) {
+    return resultError("SITE_FORBIDDEN", "只能管理当前工作区的法律文档", 403);
+  }
+  if (!isWorkspaceId(input.site)) return resultError("VALIDATION_ERROR", "法律文档工作区标识不正确", 400);
+  if (input.type !== "terms" && input.type !== "privacy") {
+    return resultError("VALIDATION_ERROR", "法律文档类型不正确", 400);
+  }
   if (!input.version?.trim()) return resultError("VALIDATION_ERROR", "请填写版本号", 400);
   if (!input.title?.trim()) return resultError("VALIDATION_ERROR", "请填写标题", 400);
   if (!input.content?.trim()) return resultError("VALIDATION_ERROR", "请填写正文", 400);
-  if (input.status && !isLegalDocumentStatus(input.status)) return resultError("VALIDATION_ERROR", "法律文档状态不正确", 400);
+  if (input.status && !isLegalDocumentStatus(input.status)) {
+    return resultError("VALIDATION_ERROR", "法律文档状态不正确", 400);
+  }
 
   const document = await createLegalDocument(input);
   if (!document) return resultError("DATABASE_UNAVAILABLE", "数据库不可用，无法创建法律文档", 503);
@@ -166,7 +174,7 @@ export async function updateAdminLegalDocumentStatus(
 }
 
 export async function submitDeletionRequest(actor: AuthTokenPayload, input: AccountDeletionRequestInput) {
-  const site = actor.site === "com" ? "com" : "cn";
+  const site = normalizeWorkspaceId(actor.site, DEFAULT_WORKSPACE_ID);
   const userId = await resolveCurrentProfileId(actor, site);
   if (!userId) return resultError("INVALID_TOKEN", "登录状态已失效，请重新登录", 401);
 
@@ -176,11 +184,11 @@ export async function submitDeletionRequest(actor: AuthTokenPayload, input: Acco
   return resultOk(request);
 }
 
-async function resolveCurrentProfileId(actor: AuthTokenPayload, site: "cn" | "com") {
+async function resolveCurrentProfileId(actor: AuthTokenPayload, site: string) {
   const accountId = toNumberOrNull(actor.accountId ?? "");
   if (accountId) {
     const profile = await findSiteProfileByAccount(accountId, site);
-    return profile?.id ?? null;
+    if (profile) return profile.id;
   }
 
   return toNumberOrNull(actor.sub);
@@ -213,7 +221,6 @@ export async function updateDeletionRequestStatus(
       await invalidateUserTokens(Number(result.after.userId));
     }
 
-    // 异步数据清除：删除用户关联数据，匿名化用户记录
     if (db) {
       const userId = Number(result.after.userId);
 
@@ -225,9 +232,8 @@ export async function updateDeletionRequestStatus(
       await db.delete(solutionExports).where(eq(solutionExports.userId, userId));
       await db.delete(solutions).where(eq(solutions.userId, userId));
       await db.delete(behaviorEvents).where(eq(behaviorEvents.userId, userId));
-      await db.delete(compassFavorites).where(eq(compassFavorites.userId, userId));
+      await db.delete(directoryFavorites).where(eq(directoryFavorites.userId, userId));
 
-      // 匿名化用户记录（保留 id，清除个人信息）
       await db
         .update(users)
         .set({
@@ -237,6 +243,7 @@ export async function updateDeletionRequestStatus(
           wxOpenId: null,
           githubId: null,
           nickname: "已注销用户",
+          organization: null,
           avatar: null,
           passwordHash: null,
           disabledAt: new Date(),

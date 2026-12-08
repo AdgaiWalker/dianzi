@@ -72,14 +72,14 @@ export interface UpdateAdminUserStatusRequest {
 export interface AdminContentRecord {
   id: string;
   site: SiteContext;
-  type: 'article' | 'post' | 'tool' | 'topic' | 'news';
+  type: 'entry' | 'post' | 'resource' | 'collection' | 'guide' | 'update';
   title: string;
   authorId: string;
   status: string;
   createdAt: string;
 }
 
-export interface AdminCampusArticleDetail {
+export interface AdminEntryDetail {
   id: string;
   slug: string;
   title: string;
@@ -94,5 +94,27 @@ export interface AdminCampusArticleDetail {
   readCount: number;
   favoriteCount: number;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminContentQualitySummary {
+  entries: {
+    byStatus: Record<string, number>;
+    bySpace: Record<string, number>;
+    avgHelpfulCount: number;
+  };
+  directory: {
+    byType: Record<string, number>;
+    byStatus: Record<string, number>;
+    avgVersionCount: number;
+  };
+}
+
+export interface FeatureFlagRecord {
+  id: string;
+  site: string;
+  key: string;
+  enabled: boolean;
+  description: string | null;
   updatedAt: string;
 }

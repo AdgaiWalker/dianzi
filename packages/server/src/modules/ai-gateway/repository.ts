@@ -1,16 +1,20 @@
-import type { AiGatewayModuleStatus } from "./types";
-import type { AiGatewayFallbackReason, AiGatewayLogRecord, AiGatewayMode } from "./types";
+import { ALL_WORKSPACES_ID, type SiteContext, type WorkspaceId } from "@dianzi/shared";
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import { aiCallLogs } from "../../db/schema";
-import type { SiteContext } from "../platform/types";
+import type {
+  AiGatewayFallbackReason,
+  AiGatewayLogRecord,
+  AiGatewayMode,
+  AiGatewayModuleStatus,
+} from "./types";
 
 export function getAiGatewayModuleStatus(): AiGatewayModuleStatus {
   return { module: "ai-gateway", ready: true };
 }
 
 export async function createAiCallLog(input: {
-  site: "cn" | "com";
+  site: WorkspaceId;
   userId: number | null;
   route: string;
   mode: AiGatewayMode;
@@ -46,7 +50,7 @@ export async function listAiCallLogs(site: SiteContext) {
   const rows = await db
     .select()
     .from(aiCallLogs)
-    .where(site === "all" ? sql`true` : eq(aiCallLogs.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(aiCallLogs.site, site))
     .orderBy(desc(aiCallLogs.createdAt))
     .limit(100);
 
@@ -56,7 +60,7 @@ export async function listAiCallLogs(site: SiteContext) {
 function toAiCallLog(row: typeof aiCallLogs.$inferSelect): AiGatewayLogRecord {
   return {
     id: String(row.id),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     userId: row.userId ? String(row.userId) : null,
     route: row.route,
     mode: row.mode === "ai" ? "ai" : "demo",

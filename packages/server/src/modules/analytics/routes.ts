@@ -1,9 +1,8 @@
 import { Hono } from "hono";
-import type { Context } from "hono";
 import type { CreateBehaviorEventRequest } from "@dianzi/shared";
-import { fail, ok, readJson, sendResult } from '../../lib/http';
+import { fail, ok, readJson } from "../../lib/http";
 import { authMiddleware, requireAuthUser, resolveAuthUser } from "../../middleware/auth";
-import { requireSiteContext } from "../../middleware/site";
+import { requireSiteContext, resolveConcreteWorkspace } from "../../middleware/site";
 import {
   AnalyticsPermissionError,
   getAnalyticsModuleStatus,
@@ -17,7 +16,11 @@ export const analyticsRoute = new Hono();
 analyticsRoute.get("/api/analytics/health", (c) => ok(c, getAnalyticsModuleStatus()));
 
 analyticsRoute.post("/api/analytics/events", async (c) => {
-  const result = await submitBehaviorEvent(await readJson<CreateBehaviorEventRequest>(c), resolveAuthUser(c));
+  const result = await submitBehaviorEvent(
+    await readJson<CreateBehaviorEventRequest>(c),
+    resolveAuthUser(c),
+    resolveConcreteWorkspace(requireSiteContext(c)),
+  );
   if (!result.ok || result.error) {
     return fail(c, result.error?.status ?? 400, result.error?.code ?? "REQUEST_FAILED", result.error?.message ?? "请求失败");
   }
@@ -41,4 +44,3 @@ analyticsRoute.get("/api/analytics/metrics", authMiddleware, async (c) => {
     throw error;
   }
 });
-

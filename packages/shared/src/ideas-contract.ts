@@ -1,10 +1,12 @@
-export type IdeaSourceType =
-  | 'life_observation'
-  | 'work_efficiency'
-  | 'random_spark'
-  | 'campus_pain'
-  | 'tech_tool'
-  | (string & {});
+export const IDEA_SOURCE_TYPES = [
+  'observation',
+  'workflow_efficiency',
+  'pain_point',
+  'random_spark',
+  'tooling',
+] as const;
+
+export type IdeaSourceType = (typeof IDEA_SOURCE_TYPES)[number] | (string & {});
 
 export type IdeaVisibility = 'public' | 'private';
 

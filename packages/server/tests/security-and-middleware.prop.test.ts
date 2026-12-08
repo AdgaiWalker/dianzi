@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PlatformRole } from "@dianzi/shared";
+import { WORKSPACE_HEADER, type PlatformRole } from "@dianzi/shared";
 import { GET as rootApiGet } from "../../../api/index";
 import { app } from "../src/app";
 import { signToken, verifyToken } from "../src/lib/auth";
@@ -101,11 +101,11 @@ describe("Security, middleware, auth & historical-bug property tests (fast-check
           async (wsKey) => {
             process.env.AI_API_KEY = wsKey;
             const res = await callGatewayChat({
-              site: "cn",
+              site: "default",
               actor: null,
               guestKey: "prop-test",
               route: "ideas/refine",
-              body: { messages: [{ role: "user", content: "整理一个校园效率工具点子" }] },
+              body: { messages: [{ role: "user", content: "整理一个通用效率工具点子" }] },
               fallback: { choices: [{ message: { content: "{}" } }] },
               quotaCost: 0,
             });
@@ -121,7 +121,7 @@ describe("Security, middleware, auth & historical-bug property tests (fast-check
   describe("BUG-H03: moderation pending task deduplication", () => {
     it("insertOrDedupPendingTask guarantees at most one pending task per (site, type, targetType, targetId)", () => {
       const taskInputArb = fc.record({
-        site: fc.constantFrom("cn", "com"),
+        site: fc.constantFrom("default", "team-alpha"),
         type: fc.constantFrom("report", "space_claim", "ai_output_review"),
         targetType: fc.constantFrom("article", "post", "space"),
         targetId: fc.constantFrom("1", "2", "3"),
@@ -151,15 +151,15 @@ describe("Security, middleware, auth & historical-bug property tests (fast-check
     });
   });
 
-  describe("BUG-H04: authMiddleware cross-site access control", () => {
-    it("authMiddleware returns 403 Forbidden (not 401) when authenticated non-admin accesses x-pangen-site: all", async () => {
+  describe("BUG-H04: authMiddleware cross-workspace access control", () => {
+    it("authMiddleware returns 403 Forbidden (not 401) when authenticated non-admin accesses workspace=all", async () => {
       const nonAdminRoles: PlatformRole[] = ["visitor", "user", "editor", "reviewer", "operator"];
       for (const role of nonAdminRoles) {
-        const token = signToken({ sub: "1", name: "User", site: "cn", role });
+        const token = signToken({ sub: "1", name: "User", site: "default", role });
         const res = await app.request("/api/admin/summary", {
           headers: {
             Authorization: `Bearer ${token}`,
-            "x-pangen-site": "all",
+            [WORKSPACE_HEADER]: "all",
           },
         });
         expect(res.status).toBe(403);
@@ -189,7 +189,7 @@ describe("Security, middleware, auth & historical-bug property tests (fast-check
         fc.property(
           fc.integer({ min: 1, max: 100_000 }).map(String),
           fc.string({ minLength: 1, maxLength: 30 }),
-          fc.constantFrom("cn", "com"),
+          fc.constantFrom("default", "team-alpha"),
           fc.constantFrom("user", "editor", "reviewer", "admin"),
           (sub, name, site, role) => {
             const token = signToken({ sub, name, site, role });
@@ -227,7 +227,7 @@ describe("Security, middleware, auth & historical-bug property tests (fast-check
 
   describe("BUG-C08 / INV-HTTP-1: Ideas HTTP route validation (400 not 500)", () => {
     it("ideas HTTP routes return 400 (never 500) on malformed JSON, non-object bodies, non-positive IDs, invalid enums, and self-links", async () => {
-      const authHeader = `Bearer ${signToken({ sub: "1", name: "User", site: "cn", role: "user" })}`;
+      const authHeader = `Bearer ${signToken({ sub: "1", name: "User", site: "default", role: "user" })}`;
 
       // Malformed JSON -> 400
       const malformedRes = await app.request("/api/ideas", {

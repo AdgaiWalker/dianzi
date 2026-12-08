@@ -5,7 +5,7 @@ export interface SpaceSummary {
   description: string;
   iconName: string;
   category: string;
-  articleCount: number;
+  entryCount: number;
   helpfulCount: number;
   favoriteCount: number;
   recentActiveAt: string;
@@ -15,7 +15,7 @@ export interface SpaceSummary {
   };
 }
 
-export interface ArticleSummary {
+export interface EntrySummary {
   id: string;
   slug: string;
   spaceId: string;
@@ -32,12 +32,12 @@ export interface ArticleSummary {
 
 export interface ChangeFeedback {
   id: string;
-  articleId: string;
+  entryId: string;
   note: string;
   createdAt: string;
 }
 
-export interface ArticleDetail extends ArticleSummary {
+export interface EntryDetail extends EntrySummary {
   content: string;
   author: {
     id: string;
@@ -97,14 +97,14 @@ export interface AuthResponse {
   };
 }
 
-export interface CreateArticleInput {
+export interface CreateEntryInput {
   spaceId: string;
   title: string;
   content: string;
   authorName?: string;
 }
 
-export interface ArticleDraftResponse {
+export interface EntryDraftResponse {
   reply: string;
   directions: string[];
   draft: {
@@ -119,12 +119,12 @@ export interface PermissionResponse {
   canCreateSpace: boolean;
 }
 
-export type FrontlifeFeedItem =
+export type FeedItem =
   | {
       id: string;
-      type: 'article';
+      type: 'entry';
       createdAt: string;
-      articleId: string;
+      entryId: string;
       spaceId: string;
       title: string;
       summary: string;
@@ -145,7 +145,7 @@ export type FrontlifeFeedItem =
       id: string;
       type: 'changed';
       createdAt: string;
-      articleId: string;
+      entryId: string;
       title: string;
       note: string;
       actorName: string;
@@ -159,13 +159,13 @@ export type FrontlifeFeedItem =
     };
 
 export interface FeedResponse {
-  items: FrontlifeFeedItem[];
+  items: FeedItem[];
   hasMore: boolean;
 }
 
 export interface SearchLogRecord {
   id: string;
-  site: 'cn' | 'com';
+  site: string;
   query: string;
   resultCount: number;
   usedAi: boolean;
@@ -174,7 +174,7 @@ export interface SearchLogRecord {
 
 export interface SearchResponse {
   matchStatus: 'exact' | 'partial' | 'none';
-  articles: ArticleSummary[];
+  entries: EntrySummary[];
   posts: PostRecord[];
   spaces: SpaceSummary[];
 }
@@ -202,7 +202,7 @@ export interface NotificationRecord {
 
 export interface FavoriteRecord {
   id: string;
-  targetType: 'article' | 'space';
+  targetType: 'entry' | 'space';
   targetId: string;
   title: string;
   createdAt: string;
@@ -212,15 +212,15 @@ export interface ProfileResponse {
   user: {
     id: string;
     name: string;
-    school: string;
+    organization: string;
   };
   stats: {
     helpedCount: number;
-    articleCount: number;
+    entryCount: number;
     favoriteCount: number;
   };
   spaces: SpaceSummary[];
-  contents: Array<ArticleSummary | PostRecord>;
+  contents: Array<EntrySummary | PostRecord>;
   favorites: FavoriteRecord[];
   canCreateSpace: boolean;
 }

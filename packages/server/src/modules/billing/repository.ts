@@ -1,5 +1,13 @@
 import type { BillingModuleStatus } from "./types";
-import type { PaymentOrderRecord, QuotaLedgerRecord, QuotaRecord, SiteContext } from "@dianzi/shared";
+import {
+  ALL_WORKSPACES_ID,
+  normalizeWorkspaceId,
+  type PaymentOrderRecord,
+  type QuotaLedgerRecord,
+  type QuotaRecord,
+  type SiteContext,
+  type WorkspaceId,
+} from "@dianzi/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db/client";
 import { paymentOrders, quotaLedger, quotas } from "../../db/schema";
@@ -8,18 +16,19 @@ export function getBillingModuleStatus(): BillingModuleStatus {
   return { module: "billing", ready: true };
 }
 
-export async function getOrCreateQuota(userId: number, site: Exclude<SiteContext, "all">) {
+export async function getOrCreateQuota(userId: number, site: WorkspaceId) {
   if (!db) return null;
 
-  const existing = await readQuota(userId, site);
+  const safeSite = normalizeWorkspaceId(site);
+  const existing = await readQuota(userId, safeSite);
   if (existing) return existing;
 
   const [row] = await db
     .insert(quotas)
     .values({
       userId,
-      site,
-      aiCreditsRemaining: site === "com" ? 10 : 20,
+      site: safeSite,
+      aiCreditsRemaining: 20,
     })
     .returning();
 
@@ -28,25 +37,26 @@ export async function getOrCreateQuota(userId: number, site: Exclude<SiteContext
 
 export async function adjustQuota(input: {
   userId: number;
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   delta: number;
   reason: string;
 }) {
   if (!db) return null;
 
-  const quota = await getOrCreateQuota(input.userId, input.site);
+  const safeSite = normalizeWorkspaceId(input.site);
+  const quota = await getOrCreateQuota(input.userId, safeSite);
   if (!quota) return null;
 
   const nextBalance = Math.max(0, quota.aiCreditsRemaining + input.delta);
   const [row] = await db
     .update(quotas)
     .set({ aiCreditsRemaining: nextBalance, updatedAt: new Date() })
-    .where(and(eq(quotas.userId, input.userId), eq(quotas.site, input.site)))
+    .where(and(eq(quotas.userId, input.userId), eq(quotas.site, safeSite)))
     .returning();
 
   await db.insert(quotaLedger).values({
     userId: input.userId,
-    site: input.site,
+    site: safeSite,
     delta: input.delta,
     reason: input.reason,
     balanceAfter: nextBalance,
@@ -57,14 +67,15 @@ export async function adjustQuota(input: {
 
 export async function consumeQuota(input: {
   userId: number;
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   amount: number;
   reason: string;
 }) {
   if (!db) return null;
   if (!Number.isInteger(input.amount) || input.amount <= 0) return null;
 
-  const quota = await getOrCreateQuota(input.userId, input.site);
+  const safeSite = normalizeWorkspaceId(input.site);
+  const quota = await getOrCreateQuota(input.userId, safeSite);
   if (!quota) return null;
   if (quota.aiCreditsRemaining < input.amount) {
     return { ok: false as const, quota };
@@ -72,7 +83,7 @@ export async function consumeQuota(input: {
 
   const next = await adjustQuota({
     userId: input.userId,
-    site: input.site,
+    site: safeSite,
     delta: -input.amount,
     reason: input.reason,
   });
@@ -81,13 +92,13 @@ export async function consumeQuota(input: {
   return { ok: true as const, quota: next };
 }
 
-export async function listQuotaLedger(userId: number, site: Exclude<SiteContext, "all">) {
+export async function listQuotaLedger(userId: number, site: WorkspaceId) {
   if (!db) return [];
 
   const rows = await db
     .select()
     .from(quotaLedger)
-    .where(and(eq(quotaLedger.userId, userId), eq(quotaLedger.site, site)))
+    .where(and(eq(quotaLedger.userId, userId), eq(quotaLedger.site, normalizeWorkspaceId(site))))
     .orderBy(desc(quotaLedger.createdAt))
     .limit(100);
 
@@ -96,7 +107,7 @@ export async function listQuotaLedger(userId: number, site: Exclude<SiteContext,
 
 export async function createManualPaymentOrder(input: {
   userId: number;
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   credits: number;
   amountCents: number;
   currency: string;
@@ -107,7 +118,7 @@ export async function createManualPaymentOrder(input: {
     .insert(paymentOrders)
     .values({
       userId: input.userId,
-      site: input.site,
+      site: normalizeWorkspaceId(input.site),
       provider: "manual",
       status: "pending",
       credits: input.credits,
@@ -119,13 +130,13 @@ export async function createManualPaymentOrder(input: {
   return row ? toOrder(row) : null;
 }
 
-export async function listPaymentOrders(userId: number, site: Exclude<SiteContext, "all">) {
+export async function listPaymentOrders(userId: number, site: WorkspaceId) {
   if (!db) return [];
 
   const rows = await db
     .select()
     .from(paymentOrders)
-    .where(and(eq(paymentOrders.userId, userId), eq(paymentOrders.site, site)))
+    .where(and(eq(paymentOrders.userId, userId), eq(paymentOrders.site, normalizeWorkspaceId(site))))
     .orderBy(desc(paymentOrders.createdAt))
     .limit(100);
 
@@ -138,7 +149,7 @@ export async function listAdminQuotas(site: SiteContext) {
   const rows = await db
     .select()
     .from(quotas)
-    .where(site === "all" ? sql`true` : eq(quotas.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(quotas.site, site))
     .orderBy(desc(quotas.updatedAt))
     .limit(200);
 
@@ -151,7 +162,7 @@ export async function listAdminPaymentOrders(site: SiteContext) {
   const rows = await db
     .select()
     .from(paymentOrders)
-    .where(site === "all" ? sql`true` : eq(paymentOrders.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(paymentOrders.site, site))
     .orderBy(desc(paymentOrders.createdAt))
     .limit(200);
 
@@ -168,7 +179,7 @@ export async function markManualPaymentOrderPaid(input: { id: number; site: Site
       and(
         eq(paymentOrders.id, input.id),
         eq(paymentOrders.status, "pending"),
-        input.site === "all" ? sql`true` : eq(paymentOrders.site, input.site),
+        input.site === ALL_WORKSPACES_ID ? sql`true` : eq(paymentOrders.site, input.site),
       ),
     )
     .returning();
@@ -176,7 +187,7 @@ export async function markManualPaymentOrderPaid(input: { id: number; site: Site
   return row ? toOrder(row) : null;
 }
 
-async function readQuota(userId: number, site: Exclude<SiteContext, "all">) {
+async function readQuota(userId: number, site: WorkspaceId) {
   if (!db) return null;
 
   const rows = await db
@@ -192,7 +203,7 @@ function toQuota(row: typeof quotas.$inferSelect): QuotaRecord {
   return {
     id: String(row.id),
     userId: String(row.userId),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     aiCreditsRemaining: row.aiCreditsRemaining,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -202,7 +213,7 @@ function toLedger(row: typeof quotaLedger.$inferSelect): QuotaLedgerRecord {
   return {
     id: String(row.id),
     userId: String(row.userId),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     delta: row.delta,
     reason: row.reason,
     balanceAfter: row.balanceAfter,
@@ -214,10 +225,9 @@ function toOrder(row: typeof paymentOrders.$inferSelect): PaymentOrderRecord {
   return {
     id: String(row.id),
     userId: String(row.userId),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     provider: row.provider === "stripe" || row.provider === "wechat" || row.provider === "alipay" ? row.provider : "manual",
-    status:
-      row.status === "paid" || row.status === "cancelled" || row.status === "refunded" ? row.status : "pending",
+    status: row.status === "paid" || row.status === "cancelled" || row.status === "refunded" ? row.status : "pending",
     amountCents: row.amountCents,
     currency: row.currency,
     credits: row.credits,

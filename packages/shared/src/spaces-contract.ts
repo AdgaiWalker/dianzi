@@ -1,46 +1,48 @@
-export interface CreateCampusSpaceRequest {
+import type { VerificationStatus } from './types';
+
+export interface CreateSpaceRequest {
   slug: string;
   title: string;
   description: string;
   category: string;
 }
 
-export type CampusSearchMode = 'exact' | 'partial' | 'empty';
+export type SpaceSearchMode = 'exact' | 'partial' | 'empty';
 
-export interface CampusSearchHit {
+export interface SpaceSearchHit {
   id: string;
-  type: 'article' | 'post' | 'space';
+  type: 'entry' | 'post' | 'space';
   title: string;
   summary: string;
   snippet: string;
   highlights: string[];
 }
 
-export interface CampusSearchStateResponse {
+export interface SpaceSearchStateResponse {
   query: string;
-  mode: CampusSearchMode;
+  mode: SpaceSearchMode;
   total: number;
-  hits: CampusSearchHit[];
+  hits: SpaceSearchHit[];
 }
 
-export interface CampusFeedbackResponse {
-  articleId: string;
+export interface EntryFeedbackResponse {
+  entryId: string;
   helpfulCount?: number;
   changedCount?: number;
   confirmedAt?: string;
   feedback?: {
     id: string;
-    articleId: string;
+    entryId: string;
     note: string;
     createdAt: string;
   };
 }
 
-export interface CampusPostReplyRequest {
+export interface PostReplyRequest {
   content: string;
 }
 
-export interface CampusPostStatusResponse {
+export interface PostStatusResponse {
   postId: string;
   status: 'open' | 'solved';
   updatedAt: string;
@@ -66,4 +68,16 @@ export interface SpaceClaimScanResponse {
   items: SpaceClaimScanItem[];
   createdCount: number;
   skippedCount: number;
+}
+
+export interface MemberVerificationRecord {
+  status: VerificationStatus;
+  fields: Record<string, string>;
+  submittedAt?: string;
+  reviewedAt?: string;
+  rejectReason?: string;
+}
+
+export interface SubmitVerificationRequest {
+  fields: Record<string, string>;
 }

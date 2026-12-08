@@ -5,6 +5,7 @@ import {
   isIdeaReactionType,
   isIdeaResponseType,
   type RefineIdeaResult,
+  type WorkspaceId,
 } from "@dianzi/shared";
 import type { AuthTokenPayload } from "../../lib/auth";
 import { callGatewayChat } from "../ai-gateway/service";
@@ -90,7 +91,7 @@ export async function publishRawIdea(
 }
 
 export async function refineIdeaWithAI(
-  site: "cn" | "com",
+  site: WorkspaceId,
   actor: AuthTokenPayload | null,
   guestKey: string,
   ideaId: number,

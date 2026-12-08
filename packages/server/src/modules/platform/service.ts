@@ -1,24 +1,31 @@
 import type { AuthTokenPayload } from "../../lib/auth";
 import { assertSiteReadable } from "../../db/site-aware";
-import { eq, sql } from "drizzle-orm";
-import type { CapabilitySite, PlatformRole } from "@dianzi/shared";
-import { db } from "../../db/client";
-import { siteConfigs } from "../../db/schema";
+import {
+  DEFAULT_WORKSPACE_ID,
+  normalizeFrameworkConfig,
+  normalizeWorkspaceId,
+  type FrameworkConfig,
+  type PlatformRole,
+  type WorkspaceCapabilityResponse,
+} from "@dianzi/shared";
 import { getOrCreateQuota } from "../billing/repository";
 import { findAccountById, findSiteProfileByAccount } from "../identity/repository";
 import {
   createAuditLog,
   getAdminSummary,
   getContentQualityReport,
+  getFrameworkConfig,
   listAdminContent,
   listAdminUsers,
   listAuditLogs,
+  listFeatureFlags,
   listSiteConfigs,
+  saveFrameworkConfig,
   updateAdminUserRole as updateAdminUserRoleInRepo,
   updateAdminUserStatus as updateAdminUserStatusInRepo,
   updateSiteConfig as updateSiteConfigInRepo,
 } from "./repository";
-import { isAtLeastReviewer, isAtLeastEditor } from './permissions';
+import { isAtLeastEditor, isAtLeastReviewer } from "./permissions";
 import type {
   CreateAuditLogInput,
   SiteContext,
@@ -26,6 +33,40 @@ import type {
   UpdateAdminUserStatusRequest,
   UpdateSiteConfigRequest,
 } from "./types";
+
+export async function readFrameworkConfig(workspace: SiteContext = DEFAULT_WORKSPACE_ID): Promise<FrameworkConfig> {
+  return getFrameworkConfig(normalizeWorkspaceId(workspace));
+}
+
+export async function updateFrameworkConfig(
+  site: SiteContext,
+  actor: AuthTokenPayload,
+  body: unknown,
+) {
+  assertSiteReadable(site, actor.site, actor.role);
+  assertOperatorActor(actor);
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return resultError("VALIDATION_ERROR", "框架配置必须是 JSON 对象", 400);
+  }
+
+  const workspace = normalizeWorkspaceId(site);
+  const normalized = normalizeFrameworkConfig(body);
+  const actorId = toNumberOrNull(actor.sub);
+  const { before, after } = await saveFrameworkConfig(workspace, normalized, actorId);
+
+  await writeAuditLog({
+    actorId,
+    site: workspace,
+    targetType: "framework_config",
+    targetId: workspace,
+    action: "admin.framework_config_updated",
+    before: before as unknown as Record<string, unknown>,
+    after: after as unknown as Record<string, unknown>,
+  });
+
+  return resultOk(after);
+}
 
 export async function readAdminSummary(site: SiteContext, actor: AuthTokenPayload) {
   assertSiteReadable(site, actor.site, actor.role);
@@ -45,7 +86,12 @@ export async function readSiteConfigs(site: SiteContext, actor: AuthTokenPayload
   return listSiteConfigs(site);
 }
 
-export async function updateSiteConfig(site: SiteContext, actor: AuthTokenPayload, id: number, body: UpdateSiteConfigRequest) {
+export async function updateSiteConfig(
+  site: SiteContext,
+  actor: AuthTokenPayload,
+  id: number,
+  body: UpdateSiteConfigRequest,
+) {
   assertSiteReadable(site, actor.site, actor.role);
   assertOperatorActor(actor);
 
@@ -144,68 +190,63 @@ export async function readContentQualityReport(site: SiteContext, actor: AuthTok
   return getContentQualityReport(site);
 }
 
-export async function readPlatformCapabilities(site: CapabilitySite, actor: AuthTokenPayload | null) {
-  const dataSite = site === "campus" ? "cn" : "com";
+export async function readPlatformCapabilities(
+  workspaceInput: string,
+  actor: AuthTokenPayload | null,
+): Promise<WorkspaceCapabilityResponse> {
+  const workspace = normalizeWorkspaceId(workspaceInput);
   const tokenSite = actor?.siteContext ?? actor?.site;
-  const canUseSite = !actor || tokenSite === dataSite;
-  const identity = actor && canUseSite ? await readCapabilityIdentity(actor, dataSite) : null;
-
-  if (site === "campus") {
-    const canUseCampus = canUseSite;
-    const role = identity?.role ?? actor?.role;
-    const globalLevel = identity?.globalLevel ?? actor?.globalLevel;
-    const canPost = canUseCampus && Boolean(actor);
-    const canWriteArticle =
-      canUseCampus &&
-      Boolean(actor) &&
-      (role === "editor" ||
-        role === "reviewer" ||
-        role === "operator" ||
-        role === "admin" ||
-        globalLevel === "author" ||
-        globalLevel === "senior" ||
-        globalLevel === "admin");
-    const canCreateSpace =
-      canUseCampus && Boolean(actor) && (role === "editor" || role === "admin" || globalLevel === "senior" || globalLevel === "admin");
-
-    const quota = actor && canUseCampus ? await readCapabilityQuota(actor, "cn") : null;
-
-    return {
-      site: "campus" as const,
-      canPost,
-      canWriteArticle,
-      canCreateSpace,
-      canUseAiSearch: canUseCampus,
-      aiSearchRemaining: actor ? quota?.aiCreditsRemaining ?? 0 : 3,
-      lockedReason: canUseCampus ? null : "当前登录态不属于校园站，请切换账号后重试",
-    };
-  }
-
-  const canUseCompass = canUseSite;
+  const canUseWorkspace = !actor || tokenSite === workspace || actor.role === "admin";
+  const identity = actor && canUseWorkspace ? await readCapabilityIdentity(actor, workspace) : null;
   const role = identity?.role ?? actor?.role;
-  const canSave = canUseCompass && Boolean(actor);
-  const canSubmitContent = canUseCompass && role && isAtLeastEditor(role);
-  const quota = actor && canUseCompass ? await readCapabilityQuota(actor, "com") : null;
+  const globalLevel = identity?.globalLevel ?? actor?.globalLevel;
+  const config = await readFrameworkConfig(workspace);
+
+  const canPost = canUseWorkspace && Boolean(actor) && config.features.discussionsEnabled;
+  const canWriteEntry =
+    canUseWorkspace &&
+    Boolean(actor) &&
+    (role === "editor" ||
+      role === "reviewer" ||
+      role === "operator" ||
+      role === "admin" ||
+      globalLevel === "author" ||
+      globalLevel === "senior" ||
+      globalLevel === "admin");
+  const canCreateSpace =
+    canUseWorkspace &&
+    Boolean(actor) &&
+    (role === "editor" || role === "admin" || globalLevel === "senior" || globalLevel === "admin");
+  const canSavePlan = canUseWorkspace && Boolean(actor);
+  const canSubmitContent = Boolean(canUseWorkspace && role && isAtLeastEditor(role));
+  const quota = actor && canUseWorkspace ? await readCapabilityQuota(actor, workspace) : null;
 
   return {
-    site: "compass" as const,
-    canGenerateSolution: canUseCompass,
-    canSaveSolution: canSave,
-    canExportSolution: canSave,
+    workspace,
+    canPost,
+    canWriteEntry,
+    canCreateSpace,
+    canUseAi: canUseWorkspace && config.features.aiAssistEnabled,
+    canSavePlan,
+    canExportPlan: canSavePlan,
     canSubmitContent,
-    solutionRemaining: actor ? quota?.aiCreditsRemaining ?? 0 : 1,
-    lockedReason: canUseCompass ? null : "当前登录态不属于全球站，请切换账号后重试",
+    aiCreditsRemaining: actor ? quota?.aiCreditsRemaining ?? 0 : 3,
+    lockedReason: canUseWorkspace ? null : "当前登录态不属于目标工作区，请切换工作区或重新登录",
   };
+}
+
+export async function readFeatureFlags(workspace: string) {
+  return listFeatureFlags(normalizeWorkspaceId(workspace));
 }
 
 export async function writeAuditLog(input: CreateAuditLogInput) {
   return createAuditLog(input);
 }
 
-async function readCapabilityIdentity(actor: AuthTokenPayload, site: "cn" | "com") {
+async function readCapabilityIdentity(actor: AuthTokenPayload, workspace: string) {
   const accountId = Number(actor.accountId);
   const account = Number.isInteger(accountId) ? await findAccountById(accountId) : null;
-  const profile = Number.isInteger(accountId) ? await findSiteProfileByAccount(accountId, site) : null;
+  const profile = Number.isInteger(accountId) ? await findSiteProfileByAccount(accountId, workspace) : null;
 
   return {
     role: profile?.role ?? actor.role,
@@ -213,16 +254,16 @@ async function readCapabilityIdentity(actor: AuthTokenPayload, site: "cn" | "com
   };
 }
 
-async function readCapabilityQuota(actor: AuthTokenPayload, site: "cn" | "com") {
-  const userId = await resolveCapabilityProfileId(actor, site);
+async function readCapabilityQuota(actor: AuthTokenPayload, workspace: string) {
+  const userId = await resolveCapabilityProfileId(actor, workspace);
   if (userId === null) return null;
-  return getOrCreateQuota(userId, site);
+  return getOrCreateQuota(userId, workspace);
 }
 
-async function resolveCapabilityProfileId(actor: AuthTokenPayload, site: "cn" | "com") {
+async function resolveCapabilityProfileId(actor: AuthTokenPayload, workspace: string) {
   const accountId = Number(actor.accountId);
   if (Number.isInteger(accountId)) {
-    const profile = await findSiteProfileByAccount(accountId, site);
+    const profile = await findSiteProfileByAccount(accountId, workspace);
     return profile?.id ?? null;
   }
 
@@ -250,7 +291,7 @@ function toNumberOrNull(value: string) {
 }
 
 function isMutableRole(value: unknown): value is UpdateAdminUserRoleRequest["role"] {
-  return (value === "user" || isAtLeastEditor(value as PlatformRole));
+  return value === "user" || isAtLeastEditor(value as PlatformRole);
 }
 
 export class PlatformPermissionError extends Error {
@@ -278,26 +319,4 @@ function resultOk<T>(data: T): Result<T> {
 
 function resultError(code: string, message: string, status: 400 | 403 | 404): Result<never> {
   return { ok: false, error: { code, message, status } };
-}
-
-export async function readFeatureFlags(site: string) {
-  if (!db) return { site, flags: {} as Record<string, unknown> };
-
-  const rows = await db
-    .select({
-      key: siteConfigs.key,
-      value: siteConfigs.value,
-    })
-    .from(siteConfigs)
-    .where(
-      sql`${siteConfigs.site} = ${site === "campus" ? "cn" : "com"} and ${siteConfigs.key} like 'feature_flag_%'`,
-    );
-
-  const flags: Record<string, unknown> = {};
-  for (const row of rows) {
-    const flagName = row.key.replace("feature_flag_", "");
-    flags[flagName] = row.value;
-  }
-
-  return { site, flags };
 }

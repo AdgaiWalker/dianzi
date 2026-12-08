@@ -65,7 +65,7 @@ function oracleBuildTagEdges(entries: readonly IdeaTagsEntry[]): TagSimilarityEd
 }
 
 const tagArb = fc.oneof(
-  fc.constantFrom("AI", "ai", "  AI ", "校园", "效率", "工具", "  效率  ", "原型", "设计", "开源", "  ", ""),
+  fc.constantFrom("AI", "ai", "  AI ", "协作", "效率", "工具", "  效率  ", "原型", "设计", "开源", "  ", ""),
   fc.string({ maxLength: 10 }),
 );
 
@@ -94,10 +94,10 @@ describe("Ideas domain & algorithmic property tests (fast-check)", () => {
       );
     });
 
-    it("buildAiPretextMessages uses DIANZI pretext (never PanGen) for ideas/refine and preserves caller messages", () => {
+    it("buildAiPretextMessages derives ideas_refine pretext from FrameworkConfig and preserves caller messages", () => {
       fc.assert(
         fc.property(
-          fc.constantFrom("cn" as const, "com" as const),
+          fc.constantFrom("default", "team-alpha"),
           fc.string({ minLength: 1, maxLength: 120 }),
           fc.string({ minLength: 1, maxLength: 40 }),
           (site, rawInput, sourceType) => {
@@ -109,10 +109,9 @@ describe("Ideas domain & algorithmic property tests (fast-check)", () => {
             });
             expect(messages).toHaveLength(callerMessages.length + 1);
             expect(messages[0].role).toBe("system");
-            expect(messages[0].content).toContain("点子 DIANZI");
+            expect(messages[0].content).toContain("Dianzi Framework");
             expect(messages[0].content).toContain("ideas_refine");
-            expect(messages[0].content).not.toContain("盘根校园");
-            expect(messages[0].content).not.toContain("盘根 AI 指南针");
+            expect(messages[0].content).toContain(`工作区: ${site}`);
             expect(messages.slice(1)).toEqual(callerMessages);
           },
         ),
@@ -275,7 +274,7 @@ describe("Ideas domain & algorithmic property tests (fast-check)", () => {
       fc.assert(
         fc.property(
           datasetArb,
-          fc.constantFrom("AI", "ai", "  AI ", "效率", "校园", "nonexistent-tag"),
+          fc.constantFrom("AI", "ai", "  AI ", "效率", "协作", "nonexistent-tag"),
           fc.constantFrom("latest", "gravity"),
           (ds, tag, sort) => {
             const result = filterAndSortIdeas(ds.ideas, ds.structures, { sort, tag, limit: 100 });

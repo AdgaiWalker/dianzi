@@ -14,7 +14,7 @@ describe("china access media middleware", () => {
           nested: {
             coverUrl: "https://fastly.picsum.photos/id/1/400/300.jpg",
           },
-          officialUrl: "https://cursor.sh",
+          officialUrl: "https://example.org/docs",
         },
       }),
     );
@@ -25,6 +25,6 @@ describe("china access media middleware", () => {
     expect(response.status).toBe(200);
     expect(body.data.imageUrl).toBe("/media-placeholder.svg");
     expect(body.data.nested.coverUrl).toBe("/media-placeholder.svg");
-    expect(body.data.officialUrl).toBe("https://cursor.sh");
+    expect(body.data.officialUrl).toBe("https://example.org/docs");
   });
 });

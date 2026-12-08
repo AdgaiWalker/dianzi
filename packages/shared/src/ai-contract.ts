@@ -15,11 +15,11 @@ export interface AISearchResultV2 {
   fallbackReason: FallbackReason;
   summary: string;
   recommendation: string;
-  suggestedTools: string[];
-  suggestedArticles: string[];
+  suggestedItems: string[];
+  suggestedEntries: string[];
 }
 
-export interface AISolutionResult {
+export interface AIPlanResult {
   mode: AISearchMode;
   fallbackReason: FallbackReason;
   title: string;
@@ -33,13 +33,11 @@ export interface ChatMessage {
 
 export type AiPretextScenario =
   | 'ideas_refine'
-  | 'campus_search'
-  | 'campus_write'
-  | 'campus_summary'
-  | 'campus_chat'
-  | 'compass_search'
-  | 'compass_solution'
-  | 'compass_chat'
+  | 'search'
+  | 'write'
+  | 'summary'
+  | 'plan'
+  | 'chat'
   | 'general';
 
 export interface ChatCompletionRequest {

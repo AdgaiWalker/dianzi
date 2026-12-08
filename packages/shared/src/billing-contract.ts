@@ -1,4 +1,4 @@
-import type { SiteContext } from './site';
+import type { WorkspaceId } from './site';
 
 export type BillingProvider = 'manual' | 'stripe' | 'wechat' | 'alipay';
 export type PaymentOrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded';
@@ -6,7 +6,7 @@ export type PaymentOrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded';
 export interface QuotaRecord {
   id: string;
   userId: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   aiCreditsRemaining: number;
   updatedAt: string;
 }
@@ -14,7 +14,7 @@ export interface QuotaRecord {
 export interface PaymentOrderRecord {
   id: string;
   userId: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   provider: BillingProvider;
   status: PaymentOrderStatus;
   amountCents: number;
@@ -33,7 +33,7 @@ export interface CreatePaymentOrderRequest {
 export interface QuotaLedgerRecord {
   id: string;
   userId: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   delta: number;
   reason: string;
   balanceAfter: number;

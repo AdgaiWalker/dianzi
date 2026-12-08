@@ -1,11 +1,13 @@
-import type { SiteContext } from './site';
+import type { SiteContext, WorkspaceId } from './site';
 
 export type ModerationTaskType =
   | 'report'
   | 'changed_feedback'
   | 'ai_output_review'
   | 'application_review'
-  | 'space_claim';
+  | 'space_claim'
+  | 'member_verification'
+  | 'content_review';
 
 export type ModerationStatus = 'pending' | 'in_review' | 'resolved' | 'dismissed' | 'escalated';
 
@@ -26,7 +28,7 @@ export interface ModerationTaskRecord {
 }
 
 export interface CreateModerationTaskRequest {
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   type: ModerationTaskType;
   targetType: string;
   targetId: string;
@@ -49,8 +51,8 @@ export interface SpaceClaimModerationPayload {
 }
 
 export interface ChangedFeedbackModerationPayload {
-  articleId: string;
-  articleTitle?: string;
+  entryId: string;
+  entryTitle?: string;
   changedCount: number;
 }
 

@@ -1,6 +1,6 @@
 /**
- * 前端 API 层共享基础设施。
- * 两个站点共享 ApiError 类、错误提取、可读消息映射。
+ * 通用框架前端 API 层共享基础设施。
+ * 提供 ApiError 类、错误提取与可读消息映射。
  */
 
 export class ApiError extends Error {
@@ -26,7 +26,7 @@ export function extractErrorMessage(payload: unknown): string | null {
   return null;
 }
 
-/** 站点级别的消息映射配置 */
+/** 工作区级别的消息映射配置 */
 export interface ReadableMessageConfig {
   sessionExpired: string;
   forbidden: string;
@@ -37,7 +37,7 @@ export interface ReadableMessageConfig {
   passthroughMessages?: string[];
 }
 
-/** 生成站点级可读消息映射函数 */
+/** 生成可读消息映射函数 */
 export function createReadableMessage(config: ReadableMessageConfig) {
   return function readableMessage(message: string, status?: number): string {
     if (status === 401) return config.sessionExpired;

@@ -1,69 +1,63 @@
-import type { Article, Domain, ExportFormat, Tool, Topic } from './types';
+import type {
+  DirectoryCategory,
+  DirectoryCollection,
+  DirectoryGuide,
+  DirectoryResource,
+  ExportFormat,
+} from './types';
 
-export type CompassContentType = 'tool' | 'topic' | 'article' | 'news';
-export type CompassContentStatus = 'draft' | 'pending' | 'published' | 'rejected' | 'archived';
+export type DirectoryContentType = 'resource' | 'collection' | 'guide' | 'update';
+export type DirectoryContentStatus = 'draft' | 'pending' | 'published' | 'rejected' | 'archived';
 
-export interface CompassContentRecord {
+export interface DirectoryContentRecord {
   id: string;
-  site: 'com';
+  site: string;
   slug: string;
-  contentType: CompassContentType;
+  contentType: DirectoryContentType;
   title: string;
   summary: string;
   body: string;
-  domain: Domain | null;
+  category: DirectoryCategory | null;
   metadata: Record<string, unknown>;
-  status: CompassContentStatus;
+  status: DirectoryContentStatus;
   ownerId: string | null;
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface CompassContentListResponse<T = CompassContentRecord> {
+export interface DirectoryContentListResponse<T = DirectoryContentRecord> {
   items: T[];
 }
 
-export interface CompassToolRecord {
-  id: string;
-  slug: string;
-  name: string;
-  domain: Domain;
-  summary: string;
-  tags: string[];
-  url: string;
-  isActive: boolean;
-  updatedAt: string;
-}
-
-export type CompassToolDetail = Tool & {
+export type DirectoryResourceDetail = DirectoryResource & {
   slug: string;
   markdown: string;
 };
 
-export type CompassTopicDetail = Topic & {
+export type DirectoryCollectionDetail = DirectoryCollection & {
   slug: string;
   markdown: string;
 };
 
-export type CompassArticleDetail = Article & {
+export type DirectoryGuideDetail = DirectoryGuide & {
   slug: string;
 };
 
-export interface CompassNewsRecord {
+export interface DirectoryUpdateRecord {
   id: string;
   slug: string;
   title: string;
   summary: string;
   body?: string;
-  domain: Domain;
+  category: DirectoryCategory;
   source: string;
   publishedAt: string;
   url?: string;
 }
 
-export interface UserCompassStats {
-  solutionCount: number;
+export interface UserDirectoryStats {
+  planCount: number;
   favoriteCount: number;
   contentCount: number;
 }
@@ -93,70 +87,61 @@ export interface CreateContentCommentRequest {
 
 export type ContentVerification = 'official' | 'verified' | 'community';
 
-export interface CompassTopicRecord {
-  id: string;
-  slug: string;
-  title: string;
-  domain: Domain;
-  summary: string;
-  updatedAt: string;
-}
-
-export interface SolutionRecord {
+export interface PlanRecord {
   id: string;
   userId: string;
   title: string;
   targetGoal: string;
-  toolIds: string[];
+  itemIds: string[];
   content: string;
   createdAt: string;
   updatedAt?: string;
 }
 
-export interface CreateSolutionRequest {
+export interface CreatePlanRequest {
   title: string;
   targetGoal: string;
-  toolIds: string[];
+  itemIds: string[];
   content: string;
 }
 
-export interface GenerateSolutionRequest {
+export interface GeneratePlanRequest {
   targetGoal: string;
-  selectedToolIds?: string[];
+  selectedItemIds?: string[];
   save?: boolean;
 }
 
-export interface GeneratedSolutionResponse {
+export interface GeneratedPlanResponse {
   mode: 'ai' | 'demo';
   fallbackReason: string;
-  solution: SolutionRecord;
-  recommendedToolIds: string[];
+  plan: PlanRecord;
+  recommendedItemIds: string[];
   quotaRemaining: number | null;
 }
 
-export interface SolutionExportRequest {
-  solutionId: string;
+export interface PlanExportRequest {
+  planId: string;
   format: ExportFormat;
 }
 
-export interface SolutionFeedbackRequest {
+export interface PlanFeedbackRequest {
   helpful: boolean;
   note?: string;
 }
 
-export interface CompassFavoriteRecord {
+export interface DirectoryFavoriteRecord {
   id: string;
-  targetType: 'tool' | 'article' | 'topic' | 'news';
+  targetType: DirectoryContentType;
   targetId: string;
   createdAt: string;
 }
 
-export interface CompassFavoriteListResponse {
-  items: CompassFavoriteRecord[];
+export interface DirectoryFavoriteListResponse {
+  items: DirectoryFavoriteRecord[];
 }
 
-export interface CompassSolutionListResponse {
-  items: SolutionRecord[];
+export interface PlanListResponse {
+  items: PlanRecord[];
 }
 
 export interface ContentVersion {
@@ -169,12 +154,12 @@ export interface ContentVersion {
 }
 
 export interface CreateContentRequest {
-  contentType: CompassContentType;
+  contentType: DirectoryContentType;
   slug?: string;
   title: string;
   summary: string;
   body: string;
-  domain?: Domain;
+  category?: DirectoryCategory;
   metadata?: Record<string, unknown>;
 }
 
@@ -182,7 +167,7 @@ export interface UpdateContentRequest {
   title?: string;
   summary?: string;
   body?: string;
-  domain?: Domain;
+  category?: DirectoryCategory;
   metadata?: Record<string, unknown>;
-  status?: CompassContentStatus;
+  status?: DirectoryContentStatus;
 }

@@ -1,19 +1,19 @@
 import type { AuthTokenPayload } from "../../lib/auth";
-import type { CreatePaymentOrderRequest, SiteContext } from "@dianzi/shared";
+import { ALL_WORKSPACES_ID, type CreatePaymentOrderRequest, type SiteContext } from "@dianzi/shared";
 import {
-  createManualPaymentOrder,
   adjustQuota,
+  createManualPaymentOrder,
+  getBillingModuleStatus as getModuleStatusFromRepo,
   getOrCreateQuota,
   listAdminPaymentOrders,
   listAdminQuotas,
   listPaymentOrders,
   listQuotaLedger,
   markManualPaymentOrderPaid,
-  getBillingModuleStatus as getModuleStatusFromRepo,
 } from "./repository";
 import { writeAuditLog } from "../platform/service";
 import { findSiteProfileByAccount } from "../identity/repository";
-import { isAtLeastReviewer, isAtLeastEditor } from '../platform/permissions';
+import { isAtLeastReviewer } from "../platform/permissions";
 
 export function getBillingModuleStatus() {
   return getModuleStatusFromRepo();
@@ -97,16 +97,15 @@ export async function confirmManualPaymentOrder(site: SiteContext, actor: AuthTo
 }
 
 async function resolveBillingActor(site: SiteContext, actor: AuthTokenPayload) {
-  if (site === "all") return resultError("SITE_FORBIDDEN", "额度不支持跨站查询", 403);
-  if (actor.site !== site && actor.role !== "admin") {
-    return resultError("SITE_FORBIDDEN", "当前登录态不能访问该站点额度", 403);
+  if (site === ALL_WORKSPACES_ID) return resultError("SITE_FORBIDDEN", "额度不支持跨工作区查询", 403);
+  if (actor.site && actor.site !== site && actor.role !== "admin") {
+    return resultError("SITE_FORBIDDEN", "当前登录态不能访问该工作区额度", 403);
   }
 
   const accountId = Number(actor.accountId);
   if (Number.isInteger(accountId)) {
     const profile = await findSiteProfileByAccount(accountId, site);
-    if (!profile) return resultError("PROFILE_NOT_FOUND", "当前账号未开通该站点 profile", 404);
-    return { ok: true as const, userId: profile.id, site };
+    if (profile) return { ok: true as const, userId: profile.id, site };
   }
 
   const userId = Number(actor.sub);
@@ -118,11 +117,11 @@ function resolveBillingAdminAccess(site: SiteContext, actor: AuthTokenPayload): 
   if (!isAtLeastReviewer(actor.role!)) {
     return resultError("BILLING_FORBIDDEN", "没有额度与支付管理权限", 403);
   }
-  if (site === "all" && actor.role !== "admin") {
-    return resultError("SITE_FORBIDDEN", "只有 admin 可以跨站查询额度与订单", 403);
+  if (site === ALL_WORKSPACES_ID && actor.role !== "admin") {
+    return resultError("SITE_FORBIDDEN", "只有 admin 可以跨工作区查询额度与订单", 403);
   }
-  if (site !== "all" && actor.site !== site && actor.role !== "admin") {
-    return resultError("SITE_FORBIDDEN", "当前登录态不能访问该站点额度与订单", 403);
+  if (site !== ALL_WORKSPACES_ID && actor.site && actor.site !== site && actor.role !== "admin") {
+    return resultError("SITE_FORBIDDEN", "当前登录态不能访问该工作区额度与订单", 403);
   }
   return null;
 }
@@ -144,7 +143,7 @@ interface ErrorResult {
   error: {
     code: string;
     message: string;
-        status: 400 | 401 | 403 | 404 | 503;
+    status: 400 | 401 | 403 | 404 | 503;
   };
 }
 

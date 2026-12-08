@@ -1,13 +1,15 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import type {
-  AccountDeletionRequestRecord,
-  AccountDeletionStatus,
-  CreateLegalDocumentRequest,
-  DataExportResponse,
-  LegalDocumentStatus,
-  LegalDocumentRecord,
-  SiteContext,
-  UserConsentRecord,
+import {
+  ALL_WORKSPACES_ID,
+  type AccountDeletionRequestRecord,
+  type AccountDeletionStatus,
+  type CreateLegalDocumentRequest,
+  type DataExportResponse,
+  type LegalDocumentRecord,
+  type LegalDocumentStatus,
+  type SiteContext,
+  type UserConsentRecord,
+  type WorkspaceId,
 } from "@dianzi/shared";
 import { db } from "../../db/client";
 import {
@@ -29,7 +31,7 @@ export function getComplianceModuleStatus(): ComplianceModuleStatus {
 export async function listLegalDocuments(site: SiteContext, type?: string): Promise<LegalDocumentRecord[]> {
   if (!db) return [];
 
-  const siteWhere = site === "all" ? sql`true` : eq(legalDocuments.site, site);
+  const siteWhere = site === ALL_WORKSPACES_ID ? sql`true` : eq(legalDocuments.site, site);
   const typeWhere = type ? eq(legalDocuments.type, type) : sql`true`;
   const statusWhere = eq(legalDocuments.status, "published");
 
@@ -42,7 +44,7 @@ export async function listLegalDocuments(site: SiteContext, type?: string): Prom
   return rows.map(toLegalDocumentRecord);
 }
 
-export async function createUserConsent(userId: number, site: Exclude<SiteContext, "all">, version: string) {
+export async function createUserConsent(userId: number, site: WorkspaceId, version: string) {
   if (!db) return [];
 
   const rows = await db
@@ -82,7 +84,7 @@ export async function updateLegalDocumentStatus(site: SiteContext, id: number, s
   const beforeRows = await db
     .select()
     .from(legalDocuments)
-    .where(and(eq(legalDocuments.id, id), site === "all" ? sql`true` : eq(legalDocuments.site, site)))
+    .where(and(eq(legalDocuments.id, id), site === ALL_WORKSPACES_ID ? sql`true` : eq(legalDocuments.site, site)))
     .limit(1);
   const before = beforeRows[0];
   if (!before) return null;
@@ -99,10 +101,10 @@ export async function updateLegalDocumentStatus(site: SiteContext, id: number, s
   };
 }
 
-export async function exportUserData(userId: number, site: Exclude<SiteContext, "all">): Promise<DataExportResponse | null> {
+export async function exportUserData(userId: number, site: WorkspaceId): Promise<DataExportResponse | null> {
   if (!db) return null;
 
-  const [userRows, consentRows, articleRows, postRows, feedbackRows, favoriteRows] = await Promise.all([
+  const [userRows, consentRows, entryRows, postRows, feedbackRows, favoriteRows] = await Promise.all([
     db.select().from(users).where(and(eq(users.id, userId), eq(users.site, site))),
     db.select().from(userConsents).where(and(eq(userConsents.userId, userId), eq(userConsents.site, site))),
     db.select().from(articles).where(eq(articles.authorId, userId)),
@@ -124,12 +126,13 @@ export async function exportUserData(userId: number, site: Exclude<SiteContext, 
         username: user.username,
         email: user.email,
         name: user.nickname,
+        organization: user.organization,
         role: user.role,
         emailVerified: user.emailVerified,
         createdAt: user.createdAt.toISOString(),
       },
       consents: consentRows.map(toUserConsentRecord),
-      articles: articleRows.map((item) => ({ id: item.id, title: item.title, createdAt: item.createdAt.toISOString() })),
+      entries: entryRows.map((item) => ({ id: item.id, title: item.title, createdAt: item.createdAt.toISOString() })),
       posts: postRows.map((item) => ({ id: item.id, content: item.content, createdAt: item.createdAt.toISOString() })),
       feedbacks: feedbackRows.map((item) => ({ id: item.id, type: item.type, createdAt: item.createdAt.toISOString() })),
       favorites: favoriteRows.map((item) => ({ id: item.id, targetType: item.targetType, targetId: item.targetId })),
@@ -139,7 +142,7 @@ export async function exportUserData(userId: number, site: Exclude<SiteContext, 
 
 export async function createAccountDeletionRequest(
   userId: number,
-  site: Exclude<SiteContext, "all">,
+  site: WorkspaceId,
   reason?: string,
 ): Promise<AccountDeletionRequestRecord | null> {
   if (!db) return null;
@@ -158,7 +161,7 @@ export async function listAccountDeletionRequests(site: SiteContext): Promise<Ac
   const rows = await db
     .select()
     .from(accountDeletionRequests)
-    .where(site === "all" ? sql`true` : eq(accountDeletionRequests.site, site))
+    .where(site === ALL_WORKSPACES_ID ? sql`true` : eq(accountDeletionRequests.site, site))
     .orderBy(desc(accountDeletionRequests.requestedAt))
     .limit(100);
 
@@ -176,7 +179,12 @@ export async function updateAccountDeletionRequestStatus(
   const beforeRows = await db
     .select()
     .from(accountDeletionRequests)
-    .where(and(eq(accountDeletionRequests.id, id), site === "all" ? sql`true` : eq(accountDeletionRequests.site, site)))
+    .where(
+      and(
+        eq(accountDeletionRequests.id, id),
+        site === ALL_WORKSPACES_ID ? sql`true` : eq(accountDeletionRequests.site, site),
+      ),
+    )
     .limit(1);
 
   const before = beforeRows[0];
@@ -201,7 +209,7 @@ export async function updateAccountDeletionRequestStatus(
 function toLegalDocumentRecord(row: typeof legalDocuments.$inferSelect): LegalDocumentRecord {
   return {
     id: String(row.id),
-    site: toSiteContext(row.site),
+    site: row.site,
     type: row.type === "terms" ? "terms" : "privacy",
     version: row.version,
     title: row.title,
@@ -215,7 +223,7 @@ function toUserConsentRecord(row: typeof userConsents.$inferSelect): UserConsent
   return {
     id: String(row.id),
     userId: String(row.userId),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     documentType: row.documentType === "terms" ? "terms" : "privacy",
     version: row.version,
     consentedAt: row.consentedAt.toISOString(),
@@ -226,7 +234,7 @@ function toDeletionRecord(row: typeof accountDeletionRequests.$inferSelect): Acc
   return {
     id: String(row.id),
     userId: String(row.userId),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     status: toDeletionStatus(row.status),
     reason: row.reason ?? undefined,
     requestedAt: row.requestedAt.toISOString(),
@@ -237,9 +245,4 @@ function toDeletionRecord(row: typeof accountDeletionRequests.$inferSelect): Acc
 function toDeletionStatus(value: string): AccountDeletionStatus {
   if (value === "in_review" || value === "processing" || value === "completed" || value === "rejected") return value;
   return "pending";
-}
-
-function toSiteContext(value: string): SiteContext {
-  if (value === "com" || value === "all") return value;
-  return "cn";
 }

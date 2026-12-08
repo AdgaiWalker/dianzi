@@ -1,19 +1,23 @@
 import {
   checkSensitiveWords,
   getErrorMessage,
+  normalizeWorkspaceId,
   type ChatCompletionRequest,
   type ChatCompletionResponse,
   type ChatMessage,
+  type FrameworkConfig,
+  type SiteContext,
+  type WorkspaceId,
 } from "@dianzi/shared";
 import type { AuthTokenPayload } from "../../lib/auth";
 import { consumeQuota } from "../billing/repository";
 import { assertSiteReadable } from "../../db/site-aware";
-import type { SiteContext } from "../platform/types";
-import { createAiCallLog, listAiCallLogs, getAiGatewayModuleStatus as repoModuleStatus } from "./repository";
-import type { AiGatewayFallbackReason } from "./types";
 import { createModerationTask } from "../moderation/repository";
 import { isAtLeastReviewer } from "../platform/permissions";
+import { readFrameworkConfig } from "../platform/service";
+import { createAiCallLog, getAiGatewayModuleStatus as repoModuleStatus, listAiCallLogs } from "./repository";
 import { buildAiPretextMessages } from "./pretext";
+import type { AiGatewayFallbackReason } from "./types";
 
 export type { ChatCompletionRequest, ChatCompletionResponse, ChatMessage };
 
@@ -22,28 +26,32 @@ export function getAiGatewayModuleStatus() {
 }
 
 export async function callGatewayChat(input: {
-  site: "cn" | "com";
+  site: WorkspaceId;
   actor: AuthTokenPayload | null;
   guestKey: string;
   route: string;
   body: ChatCompletionRequest;
   fallback: ChatCompletionResponse;
   quotaCost?: number;
+  frameworkConfig?: FrameworkConfig;
 }) {
   const start = Date.now();
+  const site = normalizeWorkspaceId(input.site);
   const quotaCost = input.quotaCost ?? 1;
   const resolvedModel = input.body.model?.trim() || process.env.AI_MODEL?.trim() || "glm-4-flash";
+  const frameworkConfig = input.frameworkConfig ?? (await readFrameworkConfig(site));
   const messages = buildAiPretextMessages({
-    site: input.site,
+    site,
     route: input.route,
     goal: input.body.goal,
     scenario: input.body.scenario,
     messages: input.body.messages,
+    frameworkConfig,
   });
   const prompt = messages.map((message) => message.content).join("\n");
 
   if (checkSensitiveWords(prompt).hit) {
-    await logGatewayCall(input, "demo", "sensitive_blocked", start);
+    await logGatewayCall({ ...input, site }, "demo", "sensitive_blocked", start);
     return {
       mode: "demo" as const,
       fallbackReason: "sensitive_blocked" as const,
@@ -53,7 +61,7 @@ export async function callGatewayChat(input: {
   }
 
   if (!hasAIConfig()) {
-    await logGatewayCall(input, "demo", "missing_key", start);
+    await logGatewayCall({ ...input, site }, "demo", "missing_key", start);
     return {
       mode: "demo" as const,
       fallbackReason: "missing_key" as const,
@@ -62,9 +70,9 @@ export async function callGatewayChat(input: {
     };
   }
 
-  const quota = await reserveQuota(input, quotaCost);
+  const quota = await reserveQuota({ ...input, site }, quotaCost);
   if (!quota.ok) {
-    await logGatewayCall(input, "demo", "quota_exhausted", start);
+    await logGatewayCall({ ...input, site }, "demo", "quota_exhausted", start);
     return {
       mode: "demo" as const,
       fallbackReason: "quota_exhausted" as const,
@@ -90,7 +98,7 @@ export async function callGatewayChat(input: {
     });
 
     if (!response.ok) {
-      await logGatewayCall(input, "demo", "network_error", start);
+      await logGatewayCall({ ...input, site }, "demo", "network_error", start);
       return {
         mode: "demo" as const,
         fallbackReason: "network_error" as const,
@@ -102,7 +110,7 @@ export async function callGatewayChat(input: {
     const data = (await response.json()) as ChatCompletionResponse;
     const outputText = extractOutputText(data);
     if (!outputText) {
-      await logGatewayCall(input, "demo", "empty_result", start);
+      await logGatewayCall({ ...input, site }, "demo", "empty_result", start);
       return {
         mode: "demo" as const,
         fallbackReason: "empty_result" as const,
@@ -112,7 +120,7 @@ export async function callGatewayChat(input: {
     }
 
     if (checkSensitiveWords(outputText).hit) {
-      await logGatewayCall(input, "demo", "sensitive_output", start);
+      await logGatewayCall({ ...input, site }, "demo", "sensitive_output", start);
       return {
         mode: "demo" as const,
         fallbackReason: "sensitive_output" as const,
@@ -125,13 +133,13 @@ export async function callGatewayChat(input: {
     const tokens = usage
       ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens }
       : undefined;
-    await logGatewayCall(input, "ai", "", start, tokens);
+    await logGatewayCall({ ...input, site }, "ai", "", start, tokens);
 
-    maybeSampleForModeration(input, outputText);
+    maybeSampleForModeration({ ...input, site }, outputText);
 
     return { mode: "ai" as const, fallbackReason: "" as const, model: resolvedModel, response: data };
   } catch {
-    await logGatewayCall(input, "demo", "network_error", start);
+    await logGatewayCall({ ...input, site }, "demo", "network_error", start);
     return {
       mode: "demo" as const,
       fallbackReason: "network_error" as const,
@@ -150,7 +158,7 @@ export async function readAiGatewayLogs(site: SiteContext, actor: AuthTokenPaylo
 }
 
 async function reserveQuota(
-  input: { site: "cn" | "com"; actor: AuthTokenPayload | null; guestKey: string; route: string },
+  input: { site: WorkspaceId; actor: AuthTokenPayload | null; guestKey: string; route: string },
   quotaCost: number,
 ) {
   if (quotaCost <= 0) return { ok: true as const };
@@ -161,7 +169,9 @@ async function reserveQuota(
 
   const userId = Number(input.actor.sub);
   if (!Number.isInteger(userId)) return { ok: false as const };
-  if (input.actor.site !== input.site && input.actor.role !== "admin") return { ok: false as const };
+  if (input.actor.site && input.actor.site !== input.site && input.actor.role !== "admin") {
+    return { ok: false as const };
+  }
 
   const result = await consumeQuota({
     userId,
@@ -174,7 +184,7 @@ async function reserveQuota(
 }
 
 async function logGatewayCall(
-  input: { site: "cn" | "com"; actor: AuthTokenPayload | null; route: string },
+  input: { site: WorkspaceId; actor: AuthTokenPayload | null; route: string },
   mode: "ai" | "demo",
   fallbackReason: AiGatewayFallbackReason,
   start: number,
@@ -212,11 +222,11 @@ function toNumberOrNull(value: string) {
   return Number.isInteger(parsed) ? parsed : null;
 }
 
-function consumeGuestQuota(site: "cn" | "com", guestKey: string, amount: number) {
+function consumeGuestQuota(site: WorkspaceId, guestKey: string, amount: number) {
   const today = new Date().toISOString().slice(0, 10);
   const key = `${today}:${site}:${guestKey}`;
   const used = guestQuotaUsage.get(key) ?? 0;
-  const limit = site === "com" ? 1 : 3;
+  const limit = 3;
   if (used + amount > limit) return { ok: false as const };
   guestQuotaUsage.set(key, used + amount);
   return { ok: true as const };
@@ -227,7 +237,7 @@ const guestQuotaUsage = new Map<string, number>();
 const AI_MODERATION_SAMPLE_RATE = 0.1;
 
 function maybeSampleForModeration(
-  input: { site: "cn" | "com"; actor: AuthTokenPayload | null; route: string },
+  input: { site: WorkspaceId; actor: AuthTokenPayload | null; route: string },
   outputText: string,
 ) {
   if (Math.random() > AI_MODERATION_SAMPLE_RATE) return;

@@ -1,15 +1,16 @@
 import { Hono } from "hono";
+import { isWorkspaceId } from "@dianzi/shared";
 import { SiteAccessError } from "../../db/site-aware";
 import { fail, ok } from "../../lib/http";
 import { authMiddleware, requireAuthUser } from "../../middleware/auth";
-import { requireSiteContext } from "../../middleware/site";
+import { requireSiteContext, resolveConcreteWorkspace } from "../../middleware/site";
 import {
-  updateModerationTaskStatus,
+  ModerationPermissionError,
   readModerationTask,
   readModerationTasks,
   submitModerationTask,
+  updateModerationTaskStatus,
 } from "./service";
-import { ModerationPermissionError } from "./service";
 import type { CreateModerationTaskRequest, UpdateModerationTaskStatusRequest } from "./types";
 
 export const moderationRoute = new Hono();
@@ -34,6 +35,10 @@ moderationRoute.post("/api/moderation/tasks", async (c) => {
     body = await c.req.json<CreateModerationTaskRequest>();
   } catch {
     body = null;
+  }
+
+  if (body && !body.site) {
+    body = { ...body, site: resolveConcreteWorkspace(requireSiteContext(c)) };
   }
 
   const validation = validateCreateTask(body);
@@ -80,7 +85,11 @@ moderationRoute.patch("/api/moderation/tasks/:id/status", async (c) => {
   try {
     const result = await updateModerationTaskStatus(requireSiteContext(c), requireAuthUser(c), id, body);
     if (!result) return fail(c, 404, "TASK_NOT_FOUND", "审核任务不存在");
-    if ("error" in result) return fail(c, 409, "INVALID_STATUS_TRANSITION", result.error ?? "审核状态流转不符合规则", { task: result.task });
+    if ("error" in result) {
+      return fail(c, 409, "INVALID_STATUS_TRANSITION", result.error ?? "审核状态流转不符合规则", {
+        task: result.task,
+      });
+    }
     return ok(c, result.task);
   } catch (error) {
     if (error instanceof SiteAccessError) return fail(c, error.status, "SITE_FORBIDDEN", error.message);
@@ -91,7 +100,7 @@ moderationRoute.patch("/api/moderation/tasks/:id/status", async (c) => {
 
 function validateCreateTask(body: CreateModerationTaskRequest | null) {
   if (!body) return "请求格式不正确";
-  if (body.site !== "cn" && body.site !== "com") return "审核任务必须归属具体站点";
+  if (!isWorkspaceId(body.site)) return "审核任务必须归属具体工作区";
   if (!body.type) return "请提供审核任务类型";
   if (!body.targetType?.trim()) return "请提供审核目标类型";
   if (!body.targetId?.trim()) return "请提供审核目标 ID";

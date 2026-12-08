@@ -1,9 +1,9 @@
 import type {
-  EmailVerificationRequest,
-  EmailVerificationResponse,
   ApplicationRequestInput,
   ApplicationRequestRecord,
   CreateInviteCodeRequest,
+  EmailVerificationRequest,
+  EmailVerificationResponse,
   GitHubOAuthStartRequest,
   GitHubOAuthStartResponse,
   GitHubOAuthStatusResponse,
@@ -17,14 +17,17 @@ import type {
   PasswordResetRequest,
   PasswordResetRequestResponse,
   RegisterRequest,
+  UpdateMemberProfileRequest,
+  UpdateMemberProfileResponse,
+  WorkspaceId,
 } from "@dianzi/shared";
 
 export type {
-  EmailVerificationRequest,
-  EmailVerificationResponse,
   ApplicationRequestInput,
   ApplicationRequestRecord,
   CreateInviteCodeRequest,
+  EmailVerificationRequest,
+  EmailVerificationResponse,
   GitHubOAuthStartRequest,
   GitHubOAuthStartResponse,
   GitHubOAuthStatusResponse,
@@ -38,6 +41,8 @@ export type {
   PasswordResetRequest,
   PasswordResetRequestResponse,
   RegisterRequest,
+  UpdateMemberProfileRequest,
+  UpdateMemberProfileResponse,
 };
 
 export interface IdentityModuleStatus {
@@ -50,11 +55,11 @@ export interface IdentityCreateInput {
   username: string;
   email?: string;
   passwordHash?: string;
-  site: "cn" | "com";
+  site: WorkspaceId;
   githubId?: string;
   nickname?: string;
   avatar?: string;
-  school?: string;
+  organization?: string;
   emailVerified?: boolean;
   consentVersion?: string;
   emailVerificationToken?: string;

@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID, normalizeWorkspaceId } from "@dianzi/shared";
 import { getNotificationModuleStatus as repoModuleStatus } from "./repository";
 import { listNotificationsFromDb, markNotificationReadInDb } from "../../data/postgres";
 import type { AuthTokenPayload } from "../../lib/auth";
@@ -10,7 +11,7 @@ export async function readUserNotifications(actor: AuthTokenPayload) {
   const userId = Number(actor.sub);
   if (!Number.isInteger(userId)) return resultError("INVALID_TOKEN", "登录状态已失效，请重新登录", 401);
 
-  const site = actor.site === "com" ? "com" : "cn";
+  const site = normalizeWorkspaceId(actor.site, DEFAULT_WORKSPACE_ID);
   const notifications = await listNotificationsFromDb(userId, site);
   if (!notifications) return resultError("DATABASE_UNAVAILABLE", "通知服务暂不可用", 503);
   return resultOk({ notifications });
@@ -20,7 +21,7 @@ export async function markUserNotificationRead(actor: AuthTokenPayload, id: stri
   const userId = Number(actor.sub);
   if (!Number.isInteger(userId)) return resultError("INVALID_TOKEN", "登录状态已失效，请重新登录", 401);
 
-  const site = actor.site === "com" ? "com" : "cn";
+  const site = normalizeWorkspaceId(actor.site, DEFAULT_WORKSPACE_ID);
   const notification = await markNotificationReadInDb(id, userId, site);
   if (!notification) return resultError("NOTIFICATION_NOT_FOUND", "通知不存在", 404);
   return resultOk({ notification });

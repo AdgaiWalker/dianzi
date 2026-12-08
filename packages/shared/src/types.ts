@@ -1,18 +1,13 @@
-// ===== 共享数据类型（两站通用） =====
+// 通用框架共享数据类型
 
-// 全球站领域
-export type Domain = 'creative' | 'dev' | 'work';
+export type DirectoryCategory = string;
 
-// 校园站领域
-export type CampusDomain = 'daily' | 'growth' | 'deal';
-
-// 工具
-export interface Tool {
+export interface DirectoryResource {
   id: string;
   name: string;
   description: string;
   fullDescription: string;
-  domain: Domain;
+  category: DirectoryCategory;
   tags: string[];
   rating: number;
   usageCount: string;
@@ -23,31 +18,29 @@ export interface Tool {
   screenshots?: string[];
 }
 
-// 专题
-export interface Topic {
+export interface DirectoryCollection {
   id: string;
   title: string;
   description: string;
   coverUrl: string;
-  domain: Domain;
-  articleCount: number;
+  category: DirectoryCategory;
+  itemCount: number;
   rating: number;
   verification?: 'official' | 'verified' | 'community';
 }
 
-// 全球站文章
-export interface Article {
+export interface DirectoryGuide {
   id: string;
-  topicId?: string;
+  collectionId?: string;
   title: string;
   summary: string;
   content: string;
-  domain: Domain;
+  category: DirectoryCategory;
   author: string;
   authorLevel?: 'certified' | 'user';
   date: string;
   readTime: string;
-  relatedToolId?: string;
+  relatedResourceId?: string;
   imageUrl: string;
   isVideo: boolean;
   isFeatured: boolean;
@@ -55,17 +48,16 @@ export interface Article {
   verification?: 'official' | 'verified' | 'community';
 }
 
-// 校园站文章
-export interface CampusArticle {
+export interface FrameworkEntry {
   id: string;
   title: string;
   summary: string;
   content: string;
   coverImage: string;
   category: string;
-  topicId?: string;
-  visibility?: 'public' | 'campus';
-  schoolId?: string;
+  spaceId?: string;
+  visibility?: ContentVisibility;
+  workspaceId?: string;
   views: number;
   likes: number;
   publishedAt?: string;
@@ -73,17 +65,16 @@ export interface CampusArticle {
   updatedAt?: string;
 }
 
-// 校园站专题
-export interface CampusTopic {
+export interface FrameworkSpace {
   id: string;
+  slug: string;
   title: string;
   description: string;
   coverImage: string;
   category: string;
-  articleIds: string[];
+  entryIds: string[];
 }
 
-// 用户
 export interface User {
   id: string;
   name: string;
@@ -93,54 +84,42 @@ export interface User {
   isPro: boolean;
 }
 
-// 用户方案
-export interface UserSolution {
+export interface UserPlan {
   id: string;
   title: string;
   targetGoal: string;
-  toolIds: string[];
+  itemIds: string[];
   aiAdvice: string;
   createdAt: string;
 }
 
-// 通用类型
 export type ThemeMode = 'light' | 'eye-care';
 export type Language = 'zh' | 'en';
 export type ExportFormat = 'md' | 'txt' | 'csv';
-export type CertificationStatus = 'none' | 'pending' | 'verified' | 'rejected';
-export type LibraryMode = 'professional' | 'comprehensive';
+export type VerificationStatus = 'none' | 'pending' | 'verified' | 'rejected';
 export type ContentStatus = 'draft' | 'published';
-export type ContentVisibility = 'public' | 'campus';
-export enum ContentType {
-  TOOL = 'Tool',
-  EXPERIENCE = 'Experience',
-}
-export type ExperienceTab = 'featured' | 'plaza';
+export type ContentVisibility = 'public' | 'workspace' | 'private';
 
-// 学生认证
-export interface StudentCertification {
-  status: CertificationStatus;
-  schoolId?: string;
-  schoolName?: string;
+export interface MemberVerification {
+  status: VerificationStatus;
+  fields: Record<string, string>;
   submittedAt?: string;
   reviewedAt?: string;
   rejectReason?: string;
 }
 
-// 内容管理
 export interface ContentItem {
   id: string;
-  type: 'article';
+  type: 'entry';
   title: string;
   summary: string;
   coverImageUrl: string;
-  domain: Domain | CampusDomain;
+  category: string;
   status: ContentStatus;
   visibility: ContentVisibility;
-  schoolId?: string;
-  schoolName?: string;
+  workspaceId?: string;
   tags: string[];
-  relatedToolIds: string[];
+  relatedResourceIds: string[];
   markdown: string;
   createdAt: string;
   updatedAt: string;
@@ -160,36 +139,16 @@ export interface ContentAsset {
 
 export interface FolderMeta {
   path: string;
-  domain?: Domain | CampusDomain;
+  category?: string;
   sortIndex?: number;
   createdAt: string;
 }
 
-// 分析相关
 export interface AnalyticsEvent {
   id: string;
-  type: 'ai_search' | 'solution_generate' | 'solution_export' | 'tool_select' | 'domain_switch' | 'page_view';
+  type: 'ai_search' | 'plan_generate' | 'plan_export' | 'resource_select' | 'category_switch' | 'page_view';
   timestamp: string;
-  domain?: Domain;
-  toolIds?: string[];
+  category?: string;
+  itemIds?: string[];
   metadata?: Record<string, unknown>;
-}
-
-export interface UserStats {
-  aiSearchCount: { total: number; trend: number[] };
-  solutionCount: { total: number; trend: number[] };
-  exportCount: number;
-  topTools: { id: string; name: string; count: number; icon: string }[];
-  domainDistribution: { domain: Domain; count: number; label: string; color: string }[];
-  trend: { date: string; searches: number; solutions: number }[];
-}
-
-export interface PlatformStats {
-  totalUsers: number;
-  activeUsers: { dau: number; mau: number; wau: number };
-  aiCalls: { today: number; week: number; successRate: number };
-  solutionGenerated: { today: number; week: number };
-  topTools: { name: string; usage: number }[];
-  topSearchTerms: { term: string; count: number }[];
-  trend: { date: string; users: number; aiCalls: number }[];
 }

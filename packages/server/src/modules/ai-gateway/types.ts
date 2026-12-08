@@ -1,3 +1,5 @@
+import type { WorkspaceId } from "@dianzi/shared";
+
 export interface AiGatewayModuleStatus {
   module: "ai-gateway";
   ready: boolean;
@@ -16,7 +18,7 @@ export type AiGatewayFallbackReason =
 
 export interface AiGatewayLogRecord {
   id: string;
-  site: "cn" | "com";
+  site: WorkspaceId;
   userId: string | null;
   route: string;
   mode: AiGatewayMode;

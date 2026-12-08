@@ -17,10 +17,10 @@ import { relations } from "drizzle-orm";
 
 export const trustLevelEnum = pgEnum("trust_level", [
   "guest",      // Lv0 游客
-  "user",       // Lv1 注册用户
-  "active",     // Lv2 活跃用户
+  "user",       // Lv1 注册成员
+  "active",     // Lv2 活跃成员
   "author",     // Lv3 认证作者
-  "senior",     // Lv4 资深作者
+  "senior",     // Lv4 资深维护者
   "admin",      // 管理员
 ]);
 
@@ -74,13 +74,13 @@ export const platformRoleEnum = pgEnum("platform_role", [
   "admin",
 ]);
 
-// ─── Cities / Sites（多城市预留）───
+// ─── Workspaces（多工作区隔离）───
 
-export const cities = pgTable("cities", {
+export const workspaces = pgTable("workspaces", {
   id: serial("id").primaryKey(),
-  code: varchar("code", { length: 50 }).notNull().unique(),
-  name: varchar("name", { length: 50 }).notNull(),
-  domain: varchar("domain", { length: 100 }),
+  code: varchar("code", { length: 64 }).notNull().unique(),
+  name: varchar("name", { length: 80 }).notNull(),
+  domain: varchar("domain", { length: 120 }),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 });
@@ -139,7 +139,7 @@ export const users = pgTable(
     username: varchar("username", { length: 50 }).notNull(),
     email: varchar("email", { length: 255 }),
     githubId: varchar("github_id", { length: 64 }),
-    site: varchar("site", { length: 10 }).default("cn").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     role: platformRoleEnum("role").default("user").notNull(),
     phone: varchar("phone", { length: 20 }),
     wxOpenId: varchar("wx_open_id", { length: 255 }),
@@ -153,8 +153,8 @@ export const users = pgTable(
     tokenInvalidBefore: timestamp("token_invalid_before", { mode: "date" }),
     disabledAt: timestamp("disabled_at", { mode: "date" }),
     avatar: text("avatar"),
-    school: varchar("school", { length: 100 }),
-    cityId: integer("city_id").references(() => cities.id),
+    organization: varchar("organization", { length: 120 }),
+    workspaceId: integer("workspace_id").references(() => workspaces.id),
     trustLevel: trustLevelEnum("trust_level").default("user").notNull(),
     postCount: integer("post_count").default(0).notNull(),
     articleCount: integer("article_count").default(0).notNull(),
@@ -173,34 +173,14 @@ export const users = pgTable(
     index("users_role_idx").on(table.role),
     index("users_token_invalid_before_idx").on(table.tokenInvalidBefore),
     index("users_trust_level_idx").on(table.trustLevel),
-    index("users_city_id_idx").on(table.cityId),
-  ]
-);
-
-export const campusProfiles = pgTable(
-  "campus_profiles",
-  {
-    id: serial("id").primaryKey(),
-    accountId: integer("account_id")
-      .references(() => accounts.id)
-      .notNull(),
-    userId: integer("user_id")
-      .references(() => users.id)
-      .notNull(),
-    school: varchar("school", { length: 100 }),
-    cityId: integer("city_id").references(() => cities.id),
-    metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
-    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex("campus_profiles_account_idx").on(table.accountId),
-    uniqueIndex("campus_profiles_user_idx").on(table.userId),
+    index("users_workspace_id_idx").on(table.workspaceId),
   ],
 );
 
-export const compassProfiles = pgTable(
-  "compass_profiles",
+// ─── Member Profiles（按工作区隔离的通用成员资料）───
+
+export const memberProfiles = pgTable(
+  "member_profiles",
   {
     id: serial("id").primaryKey(),
     accountId: integer("account_id")
@@ -209,13 +189,17 @@ export const compassProfiles = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
+    organization: varchar("organization", { length: 120 }),
+    workspaceId: integer("workspace_id").references(() => workspaces.id),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("compass_profiles_account_idx").on(table.accountId),
-    uniqueIndex("compass_profiles_user_idx").on(table.userId),
+    uniqueIndex("member_profiles_account_site_idx").on(table.accountId, table.site),
+    uniqueIndex("member_profiles_user_idx").on(table.userId),
+    index("member_profiles_site_idx").on(table.site),
   ],
 );
 
@@ -244,7 +228,7 @@ export const siteConfigs = pgTable(
   "site_configs",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("cn").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     key: varchar("key", { length: 100 }).notNull(),
     value: jsonb("value").$type<Record<string, unknown>>().default({}).notNull(),
     updatedBy: integer("updated_by").references(() => users.id),
@@ -262,7 +246,7 @@ export const auditLogs = pgTable(
   {
     id: serial("id").primaryKey(),
     actorId: integer("actor_id").references(() => users.id),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).notNull(),
     targetType: varchar("target_type", { length: 50 }).notNull(),
     targetId: varchar("target_id", { length: 100 }).notNull(),
     action: varchar("action", { length: 100 }).notNull(),
@@ -282,7 +266,7 @@ export const moderationTasks = pgTable(
   "moderation_tasks",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).notNull(),
     type: varchar("type", { length: 50 }).notNull(),
     status: varchar("status", { length: 30 }).default("pending").notNull(),
     targetType: varchar("target_type", { length: 50 }).notNull(),
@@ -308,7 +292,7 @@ export const legalDocuments = pgTable(
   "legal_documents",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).notNull(),
     type: varchar("type", { length: 30 }).notNull(),
     version: varchar("version", { length: 50 }).notNull(),
     title: varchar("title", { length: 200 }).notNull(),
@@ -330,7 +314,7 @@ export const userConsents = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).notNull(),
     documentType: varchar("document_type", { length: 30 }).notNull(),
     version: varchar("version", { length: 50 }).notNull(),
     consentedAt: timestamp("consented_at", { mode: "date" }).defaultNow().notNull(),
@@ -349,7 +333,7 @@ export const accountDeletionRequests = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).notNull(),
     status: varchar("status", { length: 30 }).default("pending").notNull(),
     reason: text("reason"),
     requestedAt: timestamp("requested_at", { mode: "date" }).defaultNow().notNull(),
@@ -366,7 +350,7 @@ export const applicationRequests = pgTable(
   "application_requests",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("com").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     name: varchar("name", { length: 80 }).notNull(),
     email: varchar("email", { length: 255 }).notNull(),
     useCase: text("use_case").notNull(),
@@ -386,7 +370,7 @@ export const inviteCodes = pgTable(
   "invite_codes",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("com").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     code: varchar("code", { length: 80 }).notNull(),
     maxUses: integer("max_uses").default(1).notNull(),
     usedCount: integer("used_count").default(0).notNull(),
@@ -401,7 +385,7 @@ export const inviteCodes = pgTable(
   ],
 );
 
-// ─── Knowledge Bases ───
+// ─── Knowledge Spaces ───
 
 export const knowledgeBases = pgTable(
   "knowledge_bases",
@@ -425,10 +409,10 @@ export const knowledgeBases = pgTable(
   (table) => [
     index("kb_owner_id_idx").on(table.ownerId),
     index("kb_category_idx").on(table.category),
-  ]
+  ],
 );
 
-// ─── Articles ───
+// ─── Entries（知识条目）───
 
 export const articles = pgTable(
   "articles",
@@ -437,7 +421,7 @@ export const articles = pgTable(
     kbId: integer("kb_id")
       .references(() => knowledgeBases.id)
       .notNull(),
-    parentId: integer("parent_id"), // 自引用，嵌套子文章
+    parentId: integer("parent_id"),
     title: varchar("title", { length: 200 }).notNull(),
     slug: varchar("slug", { length: 200 }).notNull(),
     content: text("content").notNull(),
@@ -462,10 +446,10 @@ export const articles = pgTable(
     index("article_author_id_idx").on(table.authorId),
     index("article_status_idx").on(table.status),
     index("article_created_at_idx").on(table.createdAt),
-  ]
+  ],
 );
 
-// ─── Posts（帖子）───
+// ─── Posts（讨论帖）───
 
 export const posts = pgTable(
   "posts",
@@ -489,7 +473,7 @@ export const posts = pgTable(
     index("post_author_id_idx").on(table.authorId),
     index("post_kb_id_idx").on(table.kbId),
     index("post_created_at_idx").on(table.createdAt),
-  ]
+  ],
 );
 
 // ─── Post Replies ───
@@ -511,7 +495,7 @@ export const postReplies = pgTable(
   (table) => [
     index("reply_post_id_idx").on(table.postId),
     index("reply_author_id_idx").on(table.authorId),
-  ]
+  ],
 );
 
 // ─── Feedbacks（有帮助 / 有变化）───
@@ -520,7 +504,7 @@ export const feedbacks = pgTable(
   "feedbacks",
   {
     id: serial("id").primaryKey(),
-    targetType: varchar("target_type", { length: 20 }).notNull(), // 'article' | 'post'
+    targetType: varchar("target_type", { length: 20 }).notNull(),
     targetId: integer("target_id").notNull(),
     userId: integer("user_id")
       .references(() => users.id)
@@ -532,16 +516,16 @@ export const feedbacks = pgTable(
   (table) => [
     index("feedback_target_idx").on(table.targetType, table.targetId),
     index("feedback_user_id_idx").on(table.userId),
-  ]
+  ],
 );
 
-// ─── Activities（活动记录，用于排序）───
+// ─── Activities ───
 
 export const activities = pgTable(
   "activities",
   {
     id: serial("id").primaryKey(),
-    targetType: varchar("target_type", { length: 20 }).notNull(), // 'article' | 'post' | 'knowledge_base'
+    targetType: varchar("target_type", { length: 20 }).notNull(),
     targetId: integer("target_id").notNull(),
     userId: integer("user_id").references(() => users.id),
     action: activityActionEnum("action").notNull(),
@@ -551,10 +535,10 @@ export const activities = pgTable(
     index("activity_target_idx").on(table.targetType, table.targetId),
     index("activity_created_at_idx").on(table.createdAt),
     index("activity_user_id_idx").on(table.userId),
-  ]
+  ],
 );
 
-// ─── Auth Requests（认证申请）───
+// ─── Auth Requests ───
 
 export const authRequests = pgTable(
   "auth_requests",
@@ -565,7 +549,7 @@ export const authRequests = pgTable(
       .notNull(),
     status: authStatusEnum("status").default("pending").notNull(),
     reason: text("reason"),
-    portfolio: text("portfolio"), // 代表作品链接或描述
+    portfolio: text("portfolio"),
     reviewedBy: integer("reviewed_by").references(() => users.id),
     reviewedAt: timestamp("reviewed_at", { mode: "date" }),
     rejectReason: text("reject_reason"),
@@ -574,10 +558,10 @@ export const authRequests = pgTable(
   (table) => [
     index("auth_user_id_idx").on(table.userId),
     index("auth_status_idx").on(table.status),
-  ]
+  ],
 );
 
-// ─── Favorites（收藏）───
+// ─── Favorites ───
 
 export const favorites = pgTable(
   "favorites",
@@ -586,20 +570,16 @@ export const favorites = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    targetType: varchar("target_type", { length: 20 }).notNull(), // 'article' | 'knowledge_base'
+    targetType: varchar("target_type", { length: 20 }).notNull(),
     targetId: integer("target_id").notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("favorite_unique_idx").on(
-      table.userId,
-      table.targetType,
-      table.targetId
-    ),
-  ]
+    uniqueIndex("favorite_unique_idx").on(table.userId, table.targetType, table.targetId),
+  ],
 );
 
-// ─── Notifications（通知）───
+// ─── Notifications ───
 
 export const notifications = pgTable(
   "notifications",
@@ -608,7 +588,7 @@ export const notifications = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     type: notifyTypeEnum("type").notNull(),
     title: varchar("title", { length: 200 }).notNull(),
     content: text("content"),
@@ -621,16 +601,16 @@ export const notifications = pgTable(
     index("notify_user_id_idx").on(table.userId),
     index("notify_site_idx").on(table.site),
     index("notify_is_read_idx").on(table.isRead),
-  ]
+  ],
 );
 
-// ─── Search Logs（搜索日志）───
+// ─── Search Logs & Documents ───
 
 export const searchLogs = pgTable(
   "search_logs",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("cn").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     userId: integer("user_id").references(() => users.id),
     query: text("query").notNull(),
     resultCount: integer("result_count").default(0).notNull(),
@@ -642,14 +622,14 @@ export const searchLogs = pgTable(
     index("search_log_query_idx").on(table.query),
     index("search_log_created_at_idx").on(table.createdAt),
     index("search_log_user_id_idx").on(table.userId),
-  ]
+  ],
 );
 
 export const searchDocuments = pgTable(
   "search_documents",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("cn").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     targetType: varchar("target_type", { length: 30 }).notNull(),
     targetId: varchar("target_id", { length: 100 }).notNull(),
     title: varchar("title", { length: 200 }).notNull(),
@@ -667,17 +647,19 @@ export const searchDocuments = pgTable(
   ],
 );
 
+// ─── Structured Directory Content & Plans ───
+
 export const contentRecords = pgTable(
   "content_records",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("com").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     contentType: varchar("content_type", { length: 30 }).notNull(),
     slug: varchar("slug", { length: 120 }).notNull(),
     title: varchar("title", { length: 200 }).notNull(),
     summary: text("summary").notNull(),
     body: text("body").notNull(),
-    domain: varchar("domain", { length: 30 }),
+    category: varchar("category", { length: 60 }),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
     status: varchar("status", { length: 30 }).default("draft").notNull(),
     ownerId: integer("owner_id").references(() => users.id),
@@ -717,7 +699,7 @@ export const solutions = pgTable(
   "solutions",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).default("com").notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
@@ -774,8 +756,8 @@ export const solutionExports = pgTable(
   ],
 );
 
-export const compassFavorites = pgTable(
-  "compass_favorites",
+export const directoryFavorites = pgTable(
+  "directory_favorites",
   {
     id: serial("id").primaryKey(),
     userId: integer("user_id")
@@ -786,8 +768,8 @@ export const compassFavorites = pgTable(
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("compass_favorites_unique_idx").on(table.userId, table.targetType, table.targetId),
-    index("compass_favorites_user_idx").on(table.userId),
+    uniqueIndex("directory_favorites_unique_idx").on(table.userId, table.targetType, table.targetId),
+    index("directory_favorites_user_idx").on(table.userId),
   ],
 );
 
@@ -832,11 +814,13 @@ export const contentComments = pgTable(
   ],
 );
 
+// ─── Analytics, AI Call Logs, Quotas & Billing ───
+
 export const behaviorEvents = pgTable(
   "behavior_events",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     userId: integer("user_id").references(() => users.id),
     event: varchar("event", { length: 80 }).notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
@@ -854,7 +838,7 @@ export const aiCallLogs = pgTable(
   "ai_call_logs",
   {
     id: serial("id").primaryKey(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     userId: integer("user_id").references(() => users.id),
     route: varchar("route", { length: 120 }).notNull(),
     mode: varchar("mode", { length: 20 }).notNull(),
@@ -881,8 +865,8 @@ export const quotas = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    site: varchar("site", { length: 10 }).notNull(),
-    aiCreditsRemaining: integer("ai_credits_remaining").default(10).notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
+    aiCreditsRemaining: integer("ai_credits_remaining").default(20).notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
   },
   (table) => [
@@ -898,7 +882,7 @@ export const quotaLedger = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     delta: integer("delta").notNull(),
     reason: varchar("reason", { length: 80 }).notNull(),
     balanceAfter: integer("balance_after").notNull(),
@@ -917,7 +901,7 @@ export const paymentOrders = pgTable(
     userId: integer("user_id")
       .references(() => users.id)
       .notNull(),
-    site: varchar("site", { length: 10 }).notNull(),
+    site: varchar("site", { length: 64 }).default("default").notNull(),
     provider: varchar("provider", { length: 30 }).default("manual").notNull(),
     status: varchar("status", { length: 30 }).default("pending").notNull(),
     amountCents: integer("amount_cents").notNull(),
@@ -933,14 +917,14 @@ export const paymentOrders = pgTable(
   ],
 );
 
-// ─── Reports（举报）───
+// ─── Reports & Trust Events ───
 
 export const reports = pgTable(
   "reports",
   {
     id: serial("id").primaryKey(),
     reporterId: integer("reporter_id").references(() => users.id),
-    targetType: varchar("target_type", { length: 20 }).notNull(), // 'article' | 'post'
+    targetType: varchar("target_type", { length: 20 }).notNull(),
     targetId: integer("target_id").notNull(),
     reason: text("reason").notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
@@ -949,10 +933,8 @@ export const reports = pgTable(
     index("report_target_idx").on(table.targetType, table.targetId),
     index("report_reporter_id_idx").on(table.reporterId),
     index("report_created_at_idx").on(table.createdAt),
-  ]
+  ],
 );
-
-// ─── Trust Events（信任事件）───
 
 export const trustEvents = pgTable(
   "trust_events",
@@ -971,15 +953,129 @@ export const trustEvents = pgTable(
     index("trust_event_user_id_idx").on(table.userId),
     index("trust_event_action_idx").on(table.action),
     index("trust_event_related_idx").on(table.relatedType, table.relatedId),
-  ]
+  ],
+);
+
+// ─── Dianzi Ideas Engine Tables ───
+
+export const ideas = pgTable(
+  "ideas",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id),
+    rawInput: text("raw_input").notNull(),
+    title: varchar("title", { length: 255 }),
+    summary: text("summary"),
+    sourceType: varchar("source_type", { length: 50 }).notNull(),
+    visibility: varchar("visibility", { length: 20 }).default("public").notNull(),
+    status: varchar("status", { length: 30 }).default("thinking").notNull(),
+    allowCollaboration: boolean("allow_collaboration").default(true).notNull(),
+    gravityScore: integer("gravity_score").default(0).notNull(),
+    safetyStatus: varchar("safety_status", { length: 20 }).default("passed").notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("ideas_user_id_idx").on(table.userId),
+    index("ideas_status_idx").on(table.status),
+    index("ideas_gravity_score_idx").on(table.gravityScore),
+  ],
+);
+
+export const ideaStructures = pgTable(
+  "idea_structures",
+  {
+    id: serial("id").primaryKey(),
+    ideaId: integer("idea_id")
+      .references(() => ideas.id)
+      .notNull(),
+    structuredTitle: varchar("structured_title", { length: 255 }),
+    oneSentence: varchar("one_sentence", { length: 255 }),
+    sourceScene: text("source_scene"),
+    problem: text("problem"),
+    targetUsers: text("target_users"),
+    possibleSolutions: jsonb("possible_solutions").$type<string[]>().default([]).notNull(),
+    validationSteps: jsonb("validation_steps").$type<string[]>().default([]).notNull(),
+    risks: jsonb("risks").$type<string[]>().default([]).notNull(),
+    tags: jsonb("tags").$type<string[]>().default([]).notNull(),
+    aiModel: varchar("ai_model", { length: 50 }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("idea_structures_idea_id_idx").on(table.ideaId)],
+);
+
+export const ideaReactions = pgTable(
+  "idea_reactions",
+  {
+    id: serial("id").primaryKey(),
+    ideaId: integer("idea_id")
+      .references(() => ideas.id)
+      .notNull(),
+    userId: integer("user_id")
+      .references(() => users.id)
+      .notNull(),
+    reactionType: varchar("reaction_type", { length: 30 }).notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("idea_reactions_idea_user_type_idx").on(table.ideaId, table.userId, table.reactionType),
+    index("idea_reactions_idea_id_idx").on(table.ideaId),
+    index("idea_reactions_user_id_idx").on(table.userId),
+    index("idea_reactions_type_idx").on(table.reactionType),
+  ],
+);
+
+export const ideaResponses = pgTable(
+  "idea_responses",
+  {
+    id: serial("id").primaryKey(),
+    ideaId: integer("idea_id")
+      .references(() => ideas.id)
+      .notNull(),
+    userId: integer("user_id")
+      .references(() => users.id)
+      .notNull(),
+    responseType: varchar("response_type", { length: 30 }).notNull(),
+    content: text("content").notNull(),
+    linkedIdeaId: integer("linked_idea_id").references(() => ideas.id),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idea_responses_idea_id_idx").on(table.ideaId),
+    index("idea_responses_user_id_idx").on(table.userId),
+  ],
+);
+
+export const ideaEdges = pgTable(
+  "idea_edges",
+  {
+    id: serial("id").primaryKey(),
+    sourceIdeaId: integer("source_idea_id")
+      .references(() => ideas.id)
+      .notNull(),
+    targetIdeaId: integer("target_idea_id")
+      .references(() => ideas.id)
+      .notNull(),
+    edgeType: varchar("edge_type", { length: 30 }).notNull(),
+    score: integer("score").default(0).notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("idea_edges_source_target_type_idx").on(table.sourceIdeaId, table.targetIdeaId, table.edgeType),
+    index("idea_edges_source_idx").on(table.sourceIdeaId),
+    index("idea_edges_target_idx").on(table.targetIdeaId),
+  ],
 );
 
 // ─── Relations ───
 
 export const usersRelations = relations(users, ({ many, one }) => ({
   account: one(accounts, { fields: [users.accountId], references: [accounts.id] }),
-  campusProfile: one(campusProfiles, { fields: [users.id], references: [campusProfiles.userId] }),
-  compassProfile: one(compassProfiles, { fields: [users.id], references: [compassProfiles.userId] }),
+  memberProfile: one(memberProfiles, { fields: [users.id], references: [memberProfiles.userId] }),
+  workspace: one(workspaces, { fields: [users.workspaceId], references: [workspaces.id] }),
   knowledgeBases: many(knowledgeBases),
   articles: many(articles),
   posts: many(posts),
@@ -999,20 +1095,18 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   solutions: many(solutions),
   solutionFeedbacks: many(solutionFeedbacks),
   solutionExports: many(solutionExports),
-  compassFavorites: many(compassFavorites),
+  directoryFavorites: many(directoryFavorites),
   behaviorEvents: many(behaviorEvents),
   quotas: many(quotas),
   quotaLedger: many(quotaLedger),
   paymentOrders: many(paymentOrders),
-  city: one(cities, { fields: [users.cityId], references: [cities.id] }),
   authRequest: one(authRequests, { fields: [users.id], references: [authRequests.userId] }),
 }));
 
-export const accountsRelations = relations(accounts, ({ many, one }) => ({
+export const accountsRelations = relations(accounts, ({ many }) => ({
   credentials: many(credentials),
   users: many(users),
-  campusProfile: one(campusProfiles, { fields: [accounts.id], references: [campusProfiles.accountId] }),
-  compassProfile: one(compassProfiles, { fields: [accounts.id], references: [compassProfiles.accountId] }),
+  memberProfiles: many(memberProfiles),
   levelChangeLogs: many(levelChangeLogs),
 }));
 
@@ -1020,15 +1114,10 @@ export const credentialsRelations = relations(credentials, ({ one }) => ({
   account: one(accounts, { fields: [credentials.accountId], references: [accounts.id] }),
 }));
 
-export const campusProfilesRelations = relations(campusProfiles, ({ one }) => ({
-  account: one(accounts, { fields: [campusProfiles.accountId], references: [accounts.id] }),
-  user: one(users, { fields: [campusProfiles.userId], references: [users.id] }),
-  city: one(cities, { fields: [campusProfiles.cityId], references: [cities.id] }),
-}));
-
-export const compassProfilesRelations = relations(compassProfiles, ({ one }) => ({
-  account: one(accounts, { fields: [compassProfiles.accountId], references: [accounts.id] }),
-  user: one(users, { fields: [compassProfiles.userId], references: [users.id] }),
+export const memberProfilesRelations = relations(memberProfiles, ({ one }) => ({
+  account: one(accounts, { fields: [memberProfiles.accountId], references: [accounts.id] }),
+  user: one(users, { fields: [memberProfiles.userId], references: [users.id] }),
+  workspace: one(workspaces, { fields: [memberProfiles.workspaceId], references: [workspaces.id] }),
 }));
 
 export const levelChangeLogsRelations = relations(levelChangeLogs, ({ one }) => ({
@@ -1036,19 +1125,17 @@ export const levelChangeLogsRelations = relations(levelChangeLogs, ({ one }) => 
   changer: one(users, { fields: [levelChangeLogs.changedBy], references: [users.id] }),
 }));
 
-export const citiesRelations = relations(cities, ({ many }) => ({
+export const workspacesRelations = relations(workspaces, ({ many }) => ({
   users: many(users),
+  memberProfiles: many(memberProfiles),
 }));
 
-export const knowledgeBasesRelations = relations(
-  knowledgeBases,
-  ({ one, many }) => ({
-    owner: one(users, { fields: [knowledgeBases.ownerId], references: [users.id] }),
-    claimedByUser: one(users, { fields: [knowledgeBases.claimedBy], references: [users.id] }),
-    articles: many(articles),
-    posts: many(posts),
-  })
-);
+export const knowledgeBasesRelations = relations(knowledgeBases, ({ one, many }) => ({
+  owner: one(users, { fields: [knowledgeBases.ownerId], references: [users.id] }),
+  claimedByUser: one(users, { fields: [knowledgeBases.claimedBy], references: [users.id] }),
+  articles: many(articles),
+  posts: many(posts),
+}));
 
 export const articlesRelations = relations(articles, ({ one, many }) => ({
   kb: one(knowledgeBases, { fields: [articles.kbId], references: [knowledgeBases.id] }),
@@ -1135,8 +1222,8 @@ export const solutionExportsRelations = relations(solutionExports, ({ one }) => 
   user: one(users, { fields: [solutionExports.userId], references: [users.id] }),
 }));
 
-export const compassFavoritesRelations = relations(compassFavorites, ({ one }) => ({
-  user: one(users, { fields: [compassFavorites.userId], references: [users.id] }),
+export const directoryFavoritesRelations = relations(directoryFavorites, ({ one }) => ({
+  user: one(users, { fields: [directoryFavorites.userId], references: [users.id] }),
 }));
 
 export const behaviorEventsRelations = relations(behaviorEvents, ({ one }) => ({
@@ -1213,124 +1300,6 @@ export const inviteCodesRelations = relations(inviteCodes, ({ one }) => ({
   creator: one(users, { fields: [inviteCodes.createdBy], references: [users.id] }),
 }));
 
-// ─── Dianzi Ideas Platform Tables ───
-
-export const ideas = pgTable(
-  "ideas",
-  {
-    id: serial("id").primaryKey(),
-    userId: integer("user_id").references(() => users.id),
-    rawInput: text("raw_input").notNull(),
-    title: varchar("title", { length: 255 }),
-    summary: text("summary"),
-    sourceType: varchar("source_type", { length: 50 }).notNull(),
-    visibility: varchar("visibility", { length: 20 }).default("public").notNull(),
-    status: varchar("status", { length: 30 }).default("thinking").notNull(),
-    allowCollaboration: boolean("allow_collaboration").default(true).notNull(),
-    gravityScore: integer("gravity_score").default(0).notNull(),
-    safetyStatus: varchar("safety_status", { length: 20 }).default("passed").notNull(),
-    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-  },
-  (table) => [
-    index("ideas_user_id_idx").on(table.userId),
-    index("ideas_status_idx").on(table.status),
-    index("ideas_gravity_score_idx").on(table.gravityScore),
-  ]
-);
-
-export const ideaStructures = pgTable(
-  "idea_structures",
-  {
-    id: serial("id").primaryKey(),
-    ideaId: integer("idea_id")
-      .references(() => ideas.id)
-      .notNull(),
-    structuredTitle: varchar("structured_title", { length: 255 }),
-    oneSentence: varchar("one_sentence", { length: 255 }),
-    sourceScene: text("source_scene"),
-    problem: text("problem"),
-    targetUsers: text("target_users"),
-    possibleSolutions: jsonb("possible_solutions").$type<string[]>().default([]).notNull(),
-    validationSteps: jsonb("validation_steps").$type<string[]>().default([]).notNull(),
-    risks: jsonb("risks").$type<string[]>().default([]).notNull(),
-    tags: jsonb("tags").$type<string[]>().default([]).notNull(),
-    aiModel: varchar("ai_model", { length: 50 }),
-    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex("idea_structures_idea_id_idx").on(table.ideaId),
-  ]
-);
-
-export const ideaReactions = pgTable(
-  "idea_reactions",
-  {
-    id: serial("id").primaryKey(),
-    ideaId: integer("idea_id")
-      .references(() => ideas.id)
-      .notNull(),
-    userId: integer("user_id")
-      .references(() => users.id)
-      .notNull(),
-    reactionType: varchar("reaction_type", { length: 30 }).notNull(),
-    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex("idea_reactions_idea_user_type_idx").on(table.ideaId, table.userId, table.reactionType),
-    index("idea_reactions_idea_id_idx").on(table.ideaId),
-    index("idea_reactions_user_id_idx").on(table.userId),
-    index("idea_reactions_type_idx").on(table.reactionType),
-  ]
-);
-
-export const ideaResponses = pgTable(
-  "idea_responses",
-  {
-    id: serial("id").primaryKey(),
-    ideaId: integer("idea_id")
-      .references(() => ideas.id)
-      .notNull(),
-    userId: integer("user_id")
-      .references(() => users.id)
-      .notNull(),
-    responseType: varchar("response_type", { length: 30 }).notNull(),
-    content: text("content").notNull(),
-    linkedIdeaId: integer("linked_idea_id").references(() => ideas.id),
-    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-  },
-  (table) => [
-    index("idea_responses_idea_id_idx").on(table.ideaId),
-    index("idea_responses_user_id_idx").on(table.userId),
-  ]
-);
-
-export const ideaEdges = pgTable(
-  "idea_edges",
-  {
-    id: serial("id").primaryKey(),
-    sourceIdeaId: integer("source_idea_id")
-      .references(() => ideas.id)
-      .notNull(),
-    targetIdeaId: integer("target_idea_id")
-      .references(() => ideas.id)
-      .notNull(),
-    edgeType: varchar("edge_type", { length: 30 }).notNull(),
-    score: integer("score").default(0).notNull(),
-    reason: text("reason"),
-    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex("idea_edges_source_target_type_idx").on(table.sourceIdeaId, table.targetIdeaId, table.edgeType),
-    index("idea_edges_source_idx").on(table.sourceIdeaId),
-    index("idea_edges_target_idx").on(table.targetIdeaId),
-  ]
-);
-
-// ─── Dianzi Ideas Platform Relations ───
-
 export const ideasRelations = relations(ideas, ({ one, many }) => ({
   user: one(users, { fields: [ideas.userId], references: [users.id] }),
   structure: one(ideaStructures, { fields: [ideas.id], references: [ideaStructures.ideaId] }),
@@ -1359,4 +1328,3 @@ export const ideaEdgesRelations = relations(ideaEdges, ({ one }) => ({
   sourceIdea: one(ideas, { fields: [ideaEdges.sourceIdeaId], references: [ideas.id], relationName: "sourceIdeaRelation" }),
   targetIdea: one(ideas, { fields: [ideaEdges.targetIdeaId], references: [ideas.id], relationName: "targetIdeaRelation" }),
 }));
-

@@ -1,37 +1,34 @@
-import { and, eq, or, gt, sql } from "drizzle-orm";
+import { and, eq, gt, or } from "drizzle-orm";
 import type {
   AccountRecord,
   ApplicationRequestRecord,
   ApplicationRequestStatus,
-  CampusProfileRecord,
-  CompassProfileRecord,
   CredentialRecord,
   GlobalLevel,
   IdentityUser,
   InviteCodeRecord,
+  MemberProfileRecord,
   PlatformRole,
-  SiteContext,
+  WorkspaceId,
 } from "@dianzi/shared";
 import { db } from "../../db/client";
 import {
   accounts,
   applicationRequests,
-  campusProfiles,
-  compassProfiles,
   credentials,
   inviteCodes,
   levelChangeLogs,
+  memberProfiles,
   userConsents,
   users,
 } from "../../db/schema";
 import type { IdentityCreateInput, IdentityModuleStatus } from "./types";
-import { isAtLeastReviewer, isAtLeastEditor } from '../platform/permissions';
 
 export function getIdentityModuleStatus(): IdentityModuleStatus {
   return { module: "identity", ready: true };
 }
 
-export async function findUserByAccount(site: Exclude<SiteContext, "all">, account: string) {
+export async function findUserByAccount(site: WorkspaceId, account: string) {
   if (!db) return null;
 
   const rows = await db
@@ -131,7 +128,7 @@ export async function createCredential(input: {
   return existing[0] ? toCredentialRecord(existing[0]) : null;
 }
 
-export async function findSiteProfileByAccount(accountId: number, site: Exclude<SiteContext, "all">) {
+export async function findSiteProfileByAccount(accountId: number, site: WorkspaceId) {
   if (!db) return null;
 
   const rows = await db
@@ -150,7 +147,7 @@ export async function findUserById(id: number) {
   return rows[0] ?? null;
 }
 
-export async function findUserByGitHubId(site: Exclude<SiteContext, "all">, githubId: string) {
+export async function findUserByGitHubId(site: WorkspaceId, githubId: string) {
   if (!db) return null;
 
   const rows = await db
@@ -180,7 +177,7 @@ export async function createIdentityUser(input: IdentityCreateInput) {
       emailVerificationToken: input.emailVerificationToken ?? null,
       emailVerificationExpiresAt: input.emailVerificationExpiresAt ?? null,
       avatar: input.avatar ?? null,
-      school: input.site === "cn" ? "黑河学院" : null,
+      organization: input.organization ?? null,
       trustLevel: "user",
     })
     .returning();
@@ -212,32 +209,23 @@ export async function createSiteProfile(input: IdentityCreateInput & { accountId
   const user = await createIdentityUser(input);
   if (!user || !db) return user;
 
-  if (input.site === "cn") {
-    await db
-      .insert(campusProfiles)
-      .values({
-        accountId: input.accountId,
-        userId: user.id,
-        school: input.school ?? "黑河学院",
-        cityId: user.cityId,
-      })
-      .onConflictDoNothing();
-  } else {
-    await db
-      .insert(compassProfiles)
-      .values({
-        accountId: input.accountId,
-        userId: user.id,
-      })
-      .onConflictDoNothing();
-  }
+  await db
+    .insert(memberProfiles)
+    .values({
+      accountId: input.accountId,
+      userId: user.id,
+      site: input.site,
+      organization: input.organization ?? user.organization ?? null,
+      workspaceId: user.workspaceId ?? null,
+    })
+    .onConflictDoNothing();
 
   return user;
 }
 
 export async function ensureSiteProfile(input: {
   account: typeof accounts.$inferSelect;
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   preferredUsername?: string;
 }) {
   const existing = await findSiteProfileByAccount(input.account.id, input.site);
@@ -274,13 +262,19 @@ export async function updateApplicationRequestStatus(
   return row ? toApplicationRequest(row) : null;
 }
 
-export async function findApprovedApplicationByEmail(site: Exclude<SiteContext, "all">, email: string) {
+export async function findApprovedApplicationByEmail(site: WorkspaceId, email: string) {
   if (!db) return null;
 
   const rows = await db
     .select()
     .from(applicationRequests)
-    .where(and(eq(applicationRequests.site, site), eq(applicationRequests.email, email), eq(applicationRequests.status, "approved")))
+    .where(
+      and(
+        eq(applicationRequests.site, site),
+        eq(applicationRequests.email, email),
+        eq(applicationRequests.status, "approved"),
+      ),
+    )
     .orderBy(applicationRequests.createdAt)
     .limit(1);
 
@@ -327,7 +321,7 @@ export async function bindGitHubCredential(input: {
 }
 
 export async function createApplicationRequest(input: {
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   name: string;
   email: string;
   useCase: string;
@@ -349,7 +343,7 @@ export async function createApplicationRequest(input: {
 }
 
 export async function createInviteCode(input: {
-  site: Exclude<SiteContext, "all">;
+  site: WorkspaceId;
   code: string;
   maxUses: number;
   expiresAt?: Date;
@@ -371,7 +365,7 @@ export async function createInviteCode(input: {
   return row ? toInviteCode(row) : null;
 }
 
-export async function listInviteCodesByCreator(createdBy: number, site: Exclude<SiteContext, "all">) {
+export async function listInviteCodesByCreator(createdBy: number, site: WorkspaceId) {
   if (!db) return [];
 
   const rows = await db
@@ -384,14 +378,22 @@ export async function listInviteCodesByCreator(createdBy: number, site: Exclude<
   return rows.map(toInviteCode);
 }
 
-export async function consumeInviteCode(site: Exclude<SiteContext, "all">, code: string) {
+export async function consumeInviteCode(site: WorkspaceId, code: string) {
   if (!db) return null;
 
-  const rows = await db.select().from(inviteCodes).where(and(eq(inviteCodes.site, site), eq(inviteCodes.code, code))).limit(1);
+  const rows = await db
+    .select()
+    .from(inviteCodes)
+    .where(and(eq(inviteCodes.site, site), eq(inviteCodes.code, code)))
+    .limit(1);
   const invite = rows[0];
   if (!invite) return { ok: false as const, reason: "not_found" as const };
-  if (invite.expiresAt && invite.expiresAt.getTime() < Date.now()) return { ok: false as const, reason: "expired" as const };
-  if (invite.usedCount >= invite.maxUses) return { ok: false as const, reason: "exhausted" as const };
+  if (invite.expiresAt && invite.expiresAt.getTime() < Date.now()) {
+    return { ok: false as const, reason: "expired" as const };
+  }
+  if (invite.usedCount >= invite.maxUses) {
+    return { ok: false as const, reason: "exhausted" as const };
+  }
 
   const [updated] = await db
     .update(inviteCodes)
@@ -526,63 +528,62 @@ export async function invalidateAccountTokens(accountId: number) {
   return account ?? null;
 }
 
-export async function readAccountProfiles(accountId: number) {
-  if (!db) return { campusProfile: null, compassProfile: null };
+export async function readAccountProfiles(accountId: number, activeSite?: WorkspaceId) {
+  if (!db) return { profile: null as MemberProfileRecord | null, profiles: [] as MemberProfileRecord[] };
 
-  const [campusRows, compassRows] = await Promise.all([
-    db
-      .select({ profile: campusProfiles, user: users })
-      .from(campusProfiles)
-      .innerJoin(users, eq(campusProfiles.userId, users.id))
-      .where(eq(campusProfiles.accountId, accountId))
-      .limit(1),
-    db
-      .select({ profile: compassProfiles, user: users })
-      .from(compassProfiles)
-      .innerJoin(users, eq(compassProfiles.userId, users.id))
-      .where(eq(compassProfiles.accountId, accountId))
-      .limit(1),
-  ]);
+  const rows = await db
+    .select({ profile: memberProfiles, user: users })
+    .from(memberProfiles)
+    .innerJoin(users, eq(memberProfiles.userId, users.id))
+    .where(eq(memberProfiles.accountId, accountId));
 
-  return {
-    campusProfile: campusRows[0] ? toCampusProfileRecord(campusRows[0].profile, campusRows[0].user) : null,
-    compassProfile: compassRows[0] ? toCompassProfileRecord(compassRows[0].profile, compassRows[0].user) : null,
-  };
+  const profiles = rows.map((row) => toMemberProfileRecord(row.profile, row.user));
+  const active = activeSite ? profiles.find((p) => p.site === activeSite) ?? profiles[0] ?? null : profiles[0] ?? null;
+
+  return { profile: active, profiles };
 }
 
-export async function updateCompassProfileInDb(input: {
+export async function updateMemberProfileInDb(input: {
   accountId: number;
   userId: number;
   displayName?: string;
-}) {
+  organization?: string;
+}): Promise<MemberProfileRecord | null> {
   if (!db) return null;
 
   const [profileRow] = await db
-    .select({ profile: compassProfiles, user: users })
-    .from(compassProfiles)
-    .innerJoin(users, eq(compassProfiles.userId, users.id))
-    .where(and(eq(compassProfiles.accountId, input.accountId), eq(compassProfiles.userId, input.userId)))
+    .select({ profile: memberProfiles, user: users })
+    .from(memberProfiles)
+    .innerJoin(users, eq(memberProfiles.userId, users.id))
+    .where(and(eq(memberProfiles.accountId, input.accountId), eq(memberProfiles.userId, input.userId)))
     .limit(1);
 
   if (!profileRow) return null;
 
   let user = profileRow.user;
-  if (input.displayName !== undefined) {
+  const userUpdates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
+  if (input.displayName !== undefined) userUpdates.nickname = input.displayName.trim();
+  if (input.organization !== undefined) userUpdates.organization = input.organization.trim() || null;
+
+  if (input.displayName !== undefined || input.organization !== undefined) {
     const [updatedUser] = await db
       .update(users)
-      .set({ nickname: input.displayName.trim(), updatedAt: new Date() })
+      .set(userUpdates)
       .where(eq(users.id, input.userId))
       .returning();
     if (updatedUser) user = updatedUser;
   }
 
   const [profile] = await db
-    .update(compassProfiles)
-    .set({ updatedAt: new Date() })
-    .where(eq(compassProfiles.id, profileRow.profile.id))
+    .update(memberProfiles)
+    .set({
+      ...(input.organization !== undefined ? { organization: input.organization.trim() || null } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(memberProfiles.id, profileRow.profile.id))
     .returning();
 
-  return profile ? toCompassProfileRecord(profile, user) : null;
+  return profile ? toMemberProfileRecord(profile, user) : null;
 }
 
 const BACKFILL_BATCH = 200;
@@ -594,9 +595,8 @@ export async function backfillAccountsForExistingUsers() {
   let profileCount = 0;
   let cursor: number | null = null;
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
-    const batch: typeof users.$inferSelect[] = cursor
+    const batch: (typeof users.$inferSelect)[] = cursor
       ? await db.select().from(users).where(gt(users.id, cursor)).limit(BACKFILL_BATCH)
       : await db.select().from(users).limit(BACKFILL_BATCH);
 
@@ -671,7 +671,7 @@ export function toIdentityUser(user: typeof users.$inferSelect): IdentityUser {
     email: user.email ?? "",
     name: user.nickname,
     role: toPlatformRole(user.role),
-    site: user.site === "com" ? "com" : "cn",
+    site: user.site,
     globalLevel: toGlobalLevel(user.trustLevel),
     emailVerified: user.emailVerified,
   };
@@ -706,7 +706,7 @@ export function toAccountRecord(row: typeof accounts.$inferSelect): AccountRecor
 function toApplicationRequest(row: typeof applicationRequests.$inferSelect): ApplicationRequestRecord {
   return {
     id: String(row.id),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     name: row.name,
     email: row.email,
     useCase: row.useCase,
@@ -719,7 +719,7 @@ function toApplicationRequest(row: typeof applicationRequests.$inferSelect): App
 function toInviteCode(row: typeof inviteCodes.$inferSelect): InviteCodeRecord {
   return {
     id: String(row.id),
-    site: row.site === "com" ? "com" : "cn",
+    site: row.site,
     code: row.code,
     maxUses: row.maxUses,
     usedCount: row.usedCount,
@@ -753,34 +753,20 @@ function toCredentialRecord(row: typeof credentials.$inferSelect): CredentialRec
   };
 }
 
-function toCampusProfileRecord(
-  profile: typeof campusProfiles.$inferSelect,
+function toMemberProfileRecord(
+  profile: typeof memberProfiles.$inferSelect,
   user: typeof users.$inferSelect,
-): CampusProfileRecord {
+): MemberProfileRecord {
   return {
     id: String(profile.id),
     accountId: String(profile.accountId),
     userId: String(profile.userId),
+    site: profile.site,
     username: user.username,
     name: user.nickname,
-    school: profile.school,
+    organization: profile.organization ?? user.organization ?? null,
     role: toPlatformRole(user.role),
-    createdAt: profile.createdAt.toISOString(),
-    updatedAt: profile.updatedAt.toISOString(),
-  };
-}
-
-function toCompassProfileRecord(
-  profile: typeof compassProfiles.$inferSelect,
-  user: typeof users.$inferSelect,
-): CompassProfileRecord {
-  return {
-    id: String(profile.id),
-    accountId: String(profile.accountId),
-    userId: String(profile.userId),
-    username: user.username,
-    name: user.nickname,
-    role: toPlatformRole(user.role),
+    metadata: profile.metadata ?? {},
     createdAt: profile.createdAt.toISOString(),
     updatedAt: profile.updatedAt.toISOString(),
   };
@@ -789,50 +775,38 @@ function toCompassProfileRecord(
 async function ensureProfileRow(user: typeof users.$inferSelect) {
   if (!db || !user.accountId) return;
 
-  if (user.site === "com") {
-    await db
-      .insert(compassProfiles)
-      .values({ accountId: user.accountId, userId: user.id })
-      .onConflictDoNothing();
-    return;
-  }
-
   await db
-    .insert(campusProfiles)
+    .insert(memberProfiles)
     .values({
       accountId: user.accountId,
       userId: user.id,
-      school: user.school,
-      cityId: user.cityId,
+      site: user.site,
+      organization: user.organization ?? null,
+      workspaceId: user.workspaceId ?? null,
     })
     .onConflictDoNothing();
 }
 
-async function buildAvailableUsername(base: string, site: Exclude<SiteContext, "all">) {
-  const normalizedBase =
-    base
+async function buildAvailableUsername(preferred: string, site: WorkspaceId) {
+  const base =
+    preferred
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-")
+      .replace(/[^a-z0-9_-]/g, "-")
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "")
-      .slice(0, 32) || "user";
-  let candidate = normalizedBase;
+      .slice(0, 28) || "member";
+
+  if (!db) return base;
+
+  let candidate = base;
   let suffix = 1;
-
-  while (await findUserByUsername(candidate)) {
+  while (true) {
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.username, candidate)).limit(1);
+    if (!existing[0]) return candidate;
     suffix += 1;
-    candidate = `${normalizedBase}-${site}-${suffix}`.slice(0, 48);
+    candidate = `${base}-${site}-${suffix}`.slice(0, 48);
   }
-
-  return candidate;
-}
-
-async function findUserByUsername(username: string) {
-  if (!db) return null;
-
-  const rows = await db.select().from(users).where(eq(users.username, username)).limit(1);
-  return rows[0] ?? null;
 }
 
 function normalizeIdentifier(value: string) {

@@ -1,4 +1,4 @@
-import type { SiteContext } from './site';
+import type { WorkspaceId } from './site';
 
 export type PlatformRole = 'visitor' | 'user' | 'editor' | 'reviewer' | 'operator' | 'admin';
 export type GlobalLevel = 'guest' | 'user' | 'active' | 'author' | 'senior' | 'admin';
@@ -8,6 +8,7 @@ const GLOBAL_LEVELS = new Set<string>(['guest', 'user', 'active', 'author', 'sen
 export function isGlobalLevel(value: unknown): value is GlobalLevel {
   return typeof value === 'string' && GLOBAL_LEVELS.has(value);
 }
+
 export type CredentialType = 'password' | 'github';
 
 export interface IdentityUser {
@@ -18,7 +19,7 @@ export interface IdentityUser {
   email: string;
   name: string;
   role: PlatformRole;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   globalLevel: GlobalLevel;
   emailVerified: boolean;
 }
@@ -43,25 +44,16 @@ export interface CredentialRecord {
   createdAt: string;
 }
 
-export interface CampusProfileRecord {
+export interface MemberProfileRecord {
   id: string;
   accountId: string;
   userId: string;
+  site: WorkspaceId;
   username: string;
   name: string;
-  school: string | null;
+  organization: string | null;
   role: PlatformRole;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CompassProfileRecord {
-  id: string;
-  accountId: string;
-  userId: string;
-  username: string;
-  name: string;
-  role: PlatformRole;
+  metadata: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 }
@@ -80,7 +72,8 @@ export interface RegisterRequest {
   username: string;
   email?: string;
   password: string;
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
+  organization?: string;
   consentVersion?: string;
   inviteCode?: string;
 }
@@ -88,7 +81,7 @@ export interface RegisterRequest {
 export interface LoginRequest {
   account: string;
   password: string;
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
 }
 
 export interface IdentitySession {
@@ -99,16 +92,17 @@ export interface IdentitySession {
 export interface IdentityMeResponse {
   user: IdentityUser;
   account: AccountRecord;
-  campusProfile?: CampusProfileRecord | null;
-  compassProfile?: CompassProfileRecord | null;
+  profile: MemberProfileRecord | null;
+  profiles?: MemberProfileRecord[];
 }
 
-export interface UpdateCompassProfileRequest {
+export interface UpdateMemberProfileRequest {
   displayName?: string;
+  organization?: string;
 }
 
-export interface UpdateCompassProfileResponse {
-  compassProfile: CompassProfileRecord;
+export interface UpdateMemberProfileResponse {
+  profile: MemberProfileRecord;
 }
 
 export interface EmailVerificationRequest {
@@ -121,7 +115,7 @@ export interface EmailVerificationResponse {
 
 export interface PasswordResetRequest {
   email: string;
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
 }
 
 export interface PasswordResetRequestResponse {
@@ -143,12 +137,12 @@ export interface ApplicationRequestInput {
   name: string;
   email: string;
   useCase: string;
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
 }
 
 export interface ApplicationRequestRecord {
   id: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   name: string;
   email: string;
   useCase: string;
@@ -159,14 +153,14 @@ export interface ApplicationRequestRecord {
 
 export interface CreateInviteCodeRequest {
   code?: string;
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
   maxUses?: number;
   expiresAt?: string;
 }
 
 export interface InviteCodeRecord {
   id: string;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   code: string;
   maxUses: number;
   usedCount: number;
@@ -177,12 +171,12 @@ export interface InviteCodeRecord {
 
 export interface GitHubOAuthStatusResponse {
   configured: boolean;
-  site: Exclude<SiteContext, 'all'>;
+  site: WorkspaceId;
   callbackUrl?: string;
 }
 
 export interface GitHubOAuthStartRequest {
-  site: Exclude<SiteContext, 'all'>;
+  site?: WorkspaceId;
 }
 
 export interface GitHubOAuthStartResponse {

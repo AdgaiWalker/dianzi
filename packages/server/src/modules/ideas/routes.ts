@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { isRecord } from "@dianzi/shared";
 import { fail, HttpBadRequest, readJson, sendResult } from "../../lib/http";
 import { authMiddleware, requireAuthUser, resolveOptionalAuthUser } from "../../middleware/auth";
-import { requireSiteContext } from "../../middleware/site";
+import { requireSiteContext, resolveConcreteWorkspace } from "../../middleware/site";
 import { parsePositiveIntId } from "./engine";
 import {
   getIdeaDetail,
@@ -81,7 +81,7 @@ ideasRoute.post("/api/ideas/:id/structure", async (c) => {
     if (auth.invalid) {
       return fail(c, 401, "UNAUTHORIZED", "登录状态已失效，请重新登录");
     }
-    const site = requireSiteContext(c) === "com" ? "com" : "cn";
+    const site = resolveConcreteWorkspace(requireSiteContext(c));
     const guestKey = getGuestKey(c);
 
     const result = await refineIdeaWithAI(site, auth.actor, guestKey, id);

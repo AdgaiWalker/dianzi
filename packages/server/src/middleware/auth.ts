@@ -1,5 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { Context } from "hono";
+import { ALL_WORKSPACES_ID } from "@dianzi/shared";
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { accounts, users } from "../db/schema";
@@ -26,12 +27,12 @@ export const authMiddleware = createMiddleware(async (c, next) => {
   const siteContext = c.get("siteContext") ?? resolveSiteContext(c);
   const tokenSite = authUser.siteContext ?? authUser.site;
 
-  if (siteContext === "all" && authUser.role !== "admin") {
-    return c.json({ error: "没有跨站访问权限" }, 403);
+  if (siteContext === ALL_WORKSPACES_ID && authUser.role !== "admin") {
+    return c.json({ error: "没有跨工作区访问权限" }, 403);
   }
 
-  if (tokenSite && siteContext !== "all" && tokenSite !== siteContext) {
-    return c.json({ error: "登录状态不属于当前站点，请重新登录" }, 401);
+  if (tokenSite && siteContext !== ALL_WORKSPACES_ID && tokenSite !== siteContext && authUser.role !== "admin") {
+    return c.json({ error: "登录状态不属于当前工作区，请重新登录" }, 401);
   }
 
   c.set("authUser", authUser);

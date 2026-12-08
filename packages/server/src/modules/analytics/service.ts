@@ -1,29 +1,25 @@
 import type { AuthTokenPayload } from "../../lib/auth";
-import type { BehaviorEventName, CreateBehaviorEventRequest, SiteContext } from "@dianzi/shared";
+import {
+  BEHAVIOR_EVENT_NAMES,
+  DEFAULT_WORKSPACE_ID,
+  isWorkspaceId,
+  normalizeWorkspaceId,
+  type BehaviorEventName,
+  type CreateBehaviorEventRequest,
+  type SiteContext,
+  type WorkspaceId,
+} from "@dianzi/shared";
 import { assertSiteReadable } from "../../db/site-aware";
-import { cleanupOldEvents, countBehaviorEvents, createBehaviorEvent, listBehaviorEvents, getAnalyticsModuleStatus as repoModuleStatus } from "./repository";
-import { isAtLeastReviewer, isAtLeastEditor } from '../platform/permissions';
+import {
+  cleanupOldEvents,
+  countBehaviorEvents,
+  createBehaviorEvent,
+  getAnalyticsModuleStatus as repoModuleStatus,
+  listBehaviorEvents,
+} from "./repository";
+import { isAtLeastReviewer } from "../platform/permissions";
 
-const ALLOWED_EVENTS = new Set<string>([
-  'campus_search',
-  'campus_search_no_result',
-  'campus_ai_fallback',
-  'campus_feedback_helpful',
-  'campus_feedback_changed',
-  'campus_post_created',
-  'campus_reply_created',
-  'campus_space_visit',
-  'campus_article_read',
-  'campus_favorite',
-  'compass_search',
-  'compass_solution_generate',
-  'compass_solution_save',
-  'compass_solution_export',
-  'compass_solution_feedback',
-  'compass_tool_click',
-  'compass_favorite',
-  'campus_to_compass_click',
-]);
+const ALLOWED_EVENTS = new Set<string>(BEHAVIOR_EVENT_NAMES);
 
 export function getAnalyticsModuleStatus() {
   return repoModuleStatus();
@@ -34,9 +30,14 @@ export async function cleanupAnalyticsData(maxAgeDays = 90) {
   return { deleted, maxAgeDays };
 }
 
-export async function submitBehaviorEvent(input: CreateBehaviorEventRequest, actor: AuthTokenPayload | null) {
-  if (input.site !== "cn" && input.site !== "com") {
-    return resultError("VALIDATION_ERROR", "事件站点不正确", 400);
+export async function submitBehaviorEvent(
+  input: CreateBehaviorEventRequest,
+  actor: AuthTokenPayload | null,
+  fallbackWorkspace: WorkspaceId = DEFAULT_WORKSPACE_ID,
+) {
+  const site = input.site ? input.site.trim().toLowerCase() : normalizeWorkspaceId(fallbackWorkspace);
+  if (!isWorkspaceId(site)) {
+    return resultError("VALIDATION_ERROR", "事件工作区标识不正确", 400);
   }
 
   if (!ALLOWED_EVENTS.has(input.event)) {
@@ -44,9 +45,9 @@ export async function submitBehaviorEvent(input: CreateBehaviorEventRequest, act
   }
 
   const record = await createBehaviorEvent({
-    site: input.site,
+    site,
     userId: actor ? toNumberOrNull(actor.sub) : null,
-    event: input.event,
+    event: input.event as BehaviorEventName,
     metadata: input.metadata ?? {},
   });
   if (!record) return resultError("DATABASE_UNAVAILABLE", "行为事件记录失败", 503);

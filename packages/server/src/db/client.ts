@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID, normalizeWorkspaceId } from "@dianzi/shared";
 import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -5,7 +6,7 @@ import * as schema from "./schema";
 
 config();
 
-export const site = process.env.SITE === "com" ? "com" : "cn";
+export const site = normalizeWorkspaceId(process.env.WORKSPACE ?? process.env.SITE, DEFAULT_WORKSPACE_ID);
 
 export const databaseUrl = process.env.DATABASE_URL;
 

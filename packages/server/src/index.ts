@@ -1,9 +1,10 @@
 import { serve } from "@hono/node-server";
+import { DEFAULT_WORKSPACE_ID } from "@dianzi/shared";
 import { config } from "dotenv";
 import { fileURLToPath } from "node:url";
 import { app } from "./app";
 import { cleanupAnalyticsData } from "./modules/analytics/service";
-import { runAutomaticCampusSpaceClaimScan } from "./modules/campus/service";
+import { runAutomaticSpaceClaimScan } from "./modules/spaces/service";
 
 export default app;
 
@@ -51,8 +52,8 @@ if (isDirectRun) {
   const systemClaimActor = {
     sub: "1",
     name: "系统管理员",
-    site: "cn",
-    siteContext: "cn",
+    site: DEFAULT_WORKSPACE_ID,
+    siteContext: DEFAULT_WORKSPACE_ID,
     role: "admin",
     iat: String(Math.floor(Date.now() / 1000)),
   } as const;
@@ -60,9 +61,11 @@ if (isDirectRun) {
   const scanSpaceClaims = async (label: string) => {
     try {
       console.log(`[SpaceClaim] ${label} scan started...`);
-      const result = await runAutomaticCampusSpaceClaimScan(systemClaimActor, 1);
+      const result = await runAutomaticSpaceClaimScan(systemClaimActor, 1, DEFAULT_WORKSPACE_ID);
       if (result.ok && result.data) {
-        console.log(`[SpaceClaim] ${label} scan completed: created ${result.data.createdCount}, skipped ${result.data.skippedCount}`);
+        console.log(
+          `[SpaceClaim] ${label} scan completed: created ${result.data.createdCount}, skipped ${result.data.skippedCount}`,
+        );
       } else {
         console.error(`[SpaceClaim] ${label} scan skipped:`, result.error);
       }

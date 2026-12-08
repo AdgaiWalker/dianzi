@@ -1,10 +1,11 @@
 import { Hono } from "hono";
-import type { Context } from "hono";
-import { fail, ok, readJson, sendResult } from '../../lib/http';
+import type { UpdateMemberProfileRequest } from "@dianzi/shared";
+import { ok, readJson, sendResult } from "../../lib/http";
 import { authMiddleware, requireAuthUser, resolveAuthUser } from "../../middleware/auth";
+import { requireSiteContext, resolveConcreteWorkspace } from "../../middleware/site";
 import {
-  createAdminInviteCode,
   confirmPasswordReset,
+  createAdminInviteCode,
   finishGitHubOAuth,
   getGitHubOAuthStatus,
   getIdentityModuleStatus,
@@ -14,7 +15,7 @@ import {
   requestPasswordReset,
   startGitHubOAuth,
   submitApplicationRequest,
-  updateCompassProfile,
+  updateMemberProfile,
   verifyIdentityEmail,
 } from "./service";
 import type {
@@ -27,17 +28,22 @@ import type {
   PasswordResetRequest,
   RegisterRequest,
 } from "./types";
-import type { UpdateCompassProfileRequest } from "@dianzi/shared";
 
 export const identityRoute = new Hono();
 
 identityRoute.get("/api/identity/health", (c) => ok(c, getIdentityModuleStatus()));
 
-identityRoute.get("/api/identity/oauth/github/status", (c) => ok(c, getGitHubOAuthStatus()));
+identityRoute.get("/api/identity/oauth/github/status", (c) =>
+  ok(c, getGitHubOAuthStatus(resolveConcreteWorkspace(requireSiteContext(c)))),
+);
 
 identityRoute.post("/api/identity/oauth/github/start", async (c) => {
   const body = await readJson<GitHubOAuthStartRequest>(c);
-  const result = await startGitHubOAuth(body, resolveAuthUser(c));
+  const result = await startGitHubOAuth(
+    body,
+    resolveAuthUser(c),
+    resolveConcreteWorkspace(requireSiteContext(c)),
+  );
   return sendResult(c, result);
 });
 
@@ -53,25 +59,29 @@ identityRoute.get("/api/identity/oauth/github/callback", async (c) => {
 
 identityRoute.post("/api/identity/register", async (c) => {
   const body = await readJson<RegisterRequest>(c);
-  const result = await registerIdentity(body);
+  const result = await registerIdentity(body, resolveConcreteWorkspace(requireSiteContext(c)));
   return sendResult(c, result, 201);
 });
 
 identityRoute.post("/api/identity/applications", async (c) => {
   const body = await readJson<ApplicationRequestInput>(c);
-  const result = await submitApplicationRequest(body);
+  const result = await submitApplicationRequest(body, resolveConcreteWorkspace(requireSiteContext(c)));
   return sendResult(c, result, 201);
 });
 
 identityRoute.post("/api/identity/invites", authMiddleware, async (c) => {
   const body = await readJson<CreateInviteCodeRequest>(c);
-  const result = await createAdminInviteCode(body, requireAuthUser(c));
+  const result = await createAdminInviteCode(
+    body,
+    requireAuthUser(c),
+    resolveConcreteWorkspace(requireSiteContext(c)),
+  );
   return sendResult(c, result, 201);
 });
 
 identityRoute.post("/api/identity/login", async (c) => {
   const body = await readJson<LoginRequest>(c);
-  const result = await loginIdentity(body);
+  const result = await loginIdentity(body, resolveConcreteWorkspace(requireSiteContext(c)));
   return sendResult(c, result);
 });
 
@@ -80,8 +90,11 @@ identityRoute.get("/api/identity/me", authMiddleware, async (c) => {
   return sendResult(c, result);
 });
 
-identityRoute.patch("/api/identity/compass-profile", authMiddleware, async (c) => {
-  const result = await updateCompassProfile(requireAuthUser(c), await readJson<UpdateCompassProfileRequest>(c));
+identityRoute.patch("/api/identity/profile", authMiddleware, async (c) => {
+  const result = await updateMemberProfile(
+    requireAuthUser(c),
+    await readJson<UpdateMemberProfileRequest>(c),
+  );
   return sendResult(c, result);
 });
 
@@ -93,7 +106,7 @@ identityRoute.post("/api/identity/email/verify", async (c) => {
 
 identityRoute.post("/api/identity/password-reset/request", async (c) => {
   const body = await readJson<PasswordResetRequest>(c);
-  const result = await requestPasswordReset(body);
+  const result = await requestPasswordReset(body, resolveConcreteWorkspace(requireSiteContext(c)));
   return sendResult(c, result);
 });
 
@@ -102,4 +115,3 @@ identityRoute.post("/api/identity/password-reset/confirm", async (c) => {
   const result = await confirmPasswordReset(body);
   return sendResult(c, result);
 });
-
